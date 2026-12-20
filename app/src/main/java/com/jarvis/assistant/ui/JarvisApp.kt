@@ -22,28 +22,27 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.jarvis.assistant.agents.DefaultToolRegistry
-import com.jarvis.assistant.cloud.CloudQuotaSnapshot
+import com.jarvis.assistant.cloud.CloudInferenceEngine
+import com.jarvis.assistant.local.AndroidDeviceTelemetryProvider
+import com.jarvis.assistant.local.LocalInferenceEngine
 import com.jarvis.assistant.local.LocalModelManager
+import com.jarvis.assistant.router.ModelRouter
+import com.jarvis.assistant.router.RouteActionHint
 import com.jarvis.assistant.security.SecureKeyStore
 import com.jarvis.assistant.settings.JarvisSettingsStore
-import com.jarvis.assistant.state.JarvisChatEngine
-import com.jarvis.assistant.state.JarvisConversationReducer
-import com.jarvis.assistant.state.JarvisConversationState
 import com.jarvis.assistant.state.PlaceholderDestinationKind
-import com.jarvis.assistant.state.appendUserMessage
-import com.jarvis.assistant.state.startAssistantMessage
-import com.jarvis.assistant.state.updateMessage
 import com.jarvis.assistant.ui.chat.JarvisChatScreen
+import com.jarvis.assistant.ui.chat.JarvisChatViewModel
 import com.jarvis.assistant.ui.drawer.JarvisNavigationDrawer
 import com.jarvis.assistant.ui.models.ModelsScreen
 import com.jarvis.assistant.ui.motion.SplashTimings
-import com.jarvis.assistant.ui.settings.SettingsScreen
 import com.jarvis.assistant.ui.motion.rememberReducedMotionEnabled
+import com.jarvis.assistant.ui.settings.SettingsScreen
 import com.jarvis.assistant.ui.splash.JarvisSplashScreen
 import com.jarvis.assistant.ui.theme.JarvisTheme
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 const val CHAT_HOST_TEST_TAG = "jarvis_chat_host"
@@ -84,132 +83,70 @@ fun JarvisApp(
 
 @Composable
 private fun JarvisMainShell(reducedMotion: Boolean) {
-    val context = LocalContext.current
+    val context = LocalContext.current.applicationContext
+    val telemetryProvider = remember(context) { AndroidDeviceTelemetryProvider(context) }
     val modelManager = remember(context) { LocalModelManager.create(context) }
     val settingsStore = remember(context) { JarvisSettingsStore.create(context) }
     val keyStore = remember(context) { SecureKeyStore.create(context) }
+
     val modelSnapshot by modelManager.state.collectAsState()
     val settings by settingsStore.settings.collectAsState()
+    var retryNoticeHandler by remember { mutableStateOf<((Int, Long, Int) -> Unit)?>(null) }
+
+    val localEngine = remember(modelManager, telemetryProvider) {
+        LocalInferenceEngine(modelManager = modelManager, telemetryProvider = telemetryProvider)
+    }
+    val cloudEngine = remember(keyStore, settingsStore) {
+        CloudInferenceEngine(
+            keyStore = keyStore,
+            configProvider = {
+                val current = settingsStore.settings.value
+                current.toCloudConfig(hasApiKey = keyStore.hasApiKey(current.cloudProvider))
+            },
+            onRetryNotice = { attempt, delayMs, code ->
+                retryNoticeHandler?.invoke(attempt, delayMs, code)
+            },
+        )
+    }
+    val modelRouter = remember(localEngine, cloudEngine) {
+        ModelRouter(localEngine = localEngine, cloudEngine = cloudEngine)
+    }
+    val chatViewModel: JarvisChatViewModel = viewModel(
+        factory = JarvisChatViewModel.Factory(
+            modelRouter = modelRouter,
+            selectedEngineProvider = { settingsStore.settings.value.selectedEngine },
+        ),
+    )
+    retryNoticeHandler = { attempt, delayMs, code ->
+        chatViewModel.showRetryBackoffNotice(attempt, delayMs, code)
+    }
+
+    val chatUiState by chatViewModel.uiState.collectAsState()
+    val cloudQuotaSnapshot by cloudEngine.quotaState.collectAsState()
+
     var keyRevision by remember { mutableIntStateOf(0) }
     var activeModule by remember { mutableStateOf<PlaceholderDestinationKind?>(null) }
     var downloadJobs by remember { mutableStateOf<Map<String, Job>>(emptyMap()) }
-    var conversationState by remember { mutableStateOf(JarvisConversationState()) }
-    var nextMessageSeq by remember { mutableIntStateOf(100) }
-    var streamingJob by remember { mutableStateOf<Job?>(null) }
-    var streamingTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
 
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val scope = rememberCoroutineScope()
 
-    val stopStreaming: () -> Unit = {
-        streamingJob?.cancel()
-        streamingJob = null
-        streamingTarget?.let { (threadId, messageId) ->
-            val currentText = conversationState.threads
-                .firstOrNull { it.id == threadId }
-                ?.messages
-                ?.firstOrNull { it.id == messageId }
-                ?.text
-                .orEmpty()
-                .ifEmpty { "Mock response stopped." }
-            conversationState = JarvisConversationReducer.updateMessage(
-                state = conversationState,
-                threadId = threadId,
-                messageId = messageId,
-                text = currentText,
-                isStreaming = false,
-            )
-        }
-        streamingTarget = null
-    }
-
-    val sendMessage: (String) -> Unit = { rawText ->
-        val trimmed = rawText.trim()
-        if (trimmed.isNotEmpty()) {
-            stopStreaming()
-
-            val targetThreadId = conversationState.activeThreadId
-            val userMsgId = "msg-user-${nextMessageSeq++}"
-            val assistantMsgId = "msg-assistant-${nextMessageSeq++}"
-            val timestamp = JarvisChatEngine.currentTimestamp()
-            val fullReply = JarvisChatEngine.generateMockReply(trimmed)
-
-            conversationState = JarvisConversationReducer.appendUserMessage(
-                state = conversationState,
-                threadId = targetThreadId,
-                messageId = userMsgId,
-                text = trimmed,
-                timestamp = timestamp,
-            )
-
-            if (reducedMotion) {
-                conversationState = JarvisConversationReducer.startAssistantMessage(
-                    state = conversationState,
-                    threadId = targetThreadId,
-                    messageId = assistantMsgId,
-                    timestamp = timestamp,
-                    initialText = fullReply,
-                    isStreaming = false,
-                )
-            } else {
-                conversationState = JarvisConversationReducer.startAssistantMessage(
-                    state = conversationState,
-                    threadId = targetThreadId,
-                    messageId = assistantMsgId,
-                    timestamp = timestamp,
-                    initialText = "",
-                    isStreaming = true,
-                )
-                streamingTarget = targetThreadId to assistantMsgId
-                val chunks = JarvisChatEngine.splitIntoStreamChunks(fullReply)
-                streamingJob = scope.launch {
-                    val builder = StringBuilder()
-                    delay(220L)
-                    chunks.forEach { chunk ->
-                        builder.append(chunk)
-                        conversationState = JarvisConversationReducer.updateMessage(
-                            state = conversationState,
-                            threadId = targetThreadId,
-                            messageId = assistantMsgId,
-                            text = builder.toString().trimEnd(),
-                            isStreaming = true,
-                        )
-                        delay(38L)
-                    }
-                    conversationState = JarvisConversationReducer.updateMessage(
-                        state = conversationState,
-                        threadId = targetThreadId,
-                        messageId = assistantMsgId,
-                        text = fullReply,
-                        isStreaming = false,
-                    )
-                    streamingTarget = null
-                    streamingJob = null
-                }
-            }
-        }
-    }
-
     val createNewChat: () -> Unit = {
-        stopStreaming()
         activeModule = null
-        conversationState = JarvisConversationReducer.createNewThread(conversationState)
+        chatViewModel.createNewThread()
         scope.launch { drawerState.close() }
     }
 
     JarvisNavigationDrawer(
         drawerState = drawerState,
-        threads = conversationState.threads,
-        activeThreadId = conversationState.activeThreadId,
-        placeholders = conversationState.placeholders,
+        threads = chatUiState.conversations.threads,
+        activeThreadId = chatUiState.conversations.activeThreadId,
+        placeholders = chatUiState.conversations.placeholders,
         activeDestination = activeModule,
         onNewChat = createNewChat,
         onSelectThread = { threadId ->
             activeModule = null
-            if (threadId != conversationState.activeThreadId) {
-                stopStreaming()
-                conversationState = JarvisConversationReducer.selectThread(conversationState, threadId)
-            }
+            chatViewModel.selectThread(threadId)
             scope.launch { drawerState.close() }
         },
         onSelectModule = { module ->
@@ -252,9 +189,7 @@ private fun JarvisMainShell(reducedMotion: Boolean) {
                 SettingsScreen(
                     settings = settings,
                     hasApiKeyForActiveProvider = hasKey,
-                    quotaSnapshot = CloudQuotaSnapshot(
-                        lastStatusMessage = if (hasKey) "Key configured · ready" else "No API key configured",
-                    ),
+                    quotaSnapshot = cloudQuotaSnapshot,
                     telemetry = modelSnapshot.telemetry,
                     toolStubs = DefaultToolRegistry.phase3Stubs,
                     onOpenDrawer = { scope.launch { drawerState.open() } },
@@ -275,13 +210,23 @@ private fun JarvisMainShell(reducedMotion: Boolean) {
 
             else -> {
                 JarvisChatScreen(
-                    thread = conversationState.activeThread,
-                    isStreaming = streamingTarget != null,
+                    thread = chatUiState.conversations.activeThread,
+                    isStreaming = chatUiState.isStreaming,
                     reducedMotion = reducedMotion,
+                    activeRouteLabel = chatUiState.activeRouteLabel,
+                    statusBanner = chatUiState.statusBanner,
+                    onBannerAction = { hint ->
+                        when (hint) {
+                            RouteActionHint.OPEN_MODELS -> activeModule = PlaceholderDestinationKind.MODELS
+                            RouteActionHint.OPEN_SETTINGS -> activeModule = PlaceholderDestinationKind.SETTINGS
+                            RouteActionHint.NONE -> Unit
+                        }
+                    },
+                    onDismissBanner = { chatViewModel.dismissBanner() },
                     onOpenDrawer = { scope.launch { drawerState.open() } },
                     onNewChat = createNewChat,
-                    onSendMessage = sendMessage,
-                    onStopStreaming = stopStreaming,
+                    onSendMessage = { chatViewModel.sendMessage(it) },
+                    onStopStreaming = { chatViewModel.stopStreaming() },
                     modifier = Modifier.testTag(CHAT_HOST_TEST_TAG),
                 )
             }
