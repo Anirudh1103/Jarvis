@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Jarvis" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/jarvis_obsidian_void</item>
+        <item name="android:colorBackground">@color/jarvis_obsidian_void</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+    </style>
+
+    <style name="Theme.Jarvis.Starting" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/jarvis_obsidian_void</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_jarvis_splash_mark</item>
+        <item name="windowSplashScreenIconBackgroundColor">@color/jarvis_obsidian_void</item>
+        <item name="windowSplashScreenAnimationDuration">250</item>
+        <item name="postSplashScreenTheme">@style/Theme.Jarvis</item>
+    </style>
+</resources>
