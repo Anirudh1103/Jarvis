@@ -11,21 +11,27 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
+/**
+ * Exact Figma geometry tokens:
+ *   28 capsule · 20 card · 12 chip · 999 pill · 1 px hairlines
+ */
 val JarvisMaterialShapes = Shapes(
-    extraSmall = RoundedCornerShape(6.dp),
-    small = RoundedCornerShape(10.dp),
-    medium = RoundedCornerShape(14.dp),
-    large = RoundedCornerShape(18.dp),
-    extraLarge = RoundedCornerShape(24.dp),
+    extraSmall = RoundedCornerShape(8.dp),
+    small = RoundedCornerShape(12.dp),
+    medium = RoundedCornerShape(20.dp),
+    large = RoundedCornerShape(28.dp),
+    extraLarge = RoundedCornerShape(999.dp),
 )
 
-/**
- * Applies a refined HUD panel container: clipped surface fill with a crisp hairline border.
- */
-fun Modifier.hudPanel(
+val JarvisCapsuleShape = RoundedCornerShape(28.dp)
+val JarvisCardShape = RoundedCornerShape(20.dp)
+val JarvisChipShape = RoundedCornerShape(12.dp)
+val JarvisPillShape = RoundedCornerShape(999.dp)
+
+fun Modifier.jarvisSurface(
     backgroundColor: Color,
     borderColor: Color,
-    shape: Shape = JarvisMaterialShapes.medium,
+    shape: Shape = JarvisCardShape,
     borderWidth: Dp = 1.dp,
 ): Modifier = this
     .clip(shape)
