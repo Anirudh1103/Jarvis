@@ -200,3 +200,143 @@ fun HudEmblemMark(
         drawCircle(amber, radius = 2.dp.toPx(), center = Offset(c.x, c.y - r * 0.92f))
     }
 }
+
+@Composable
+fun HudSendIcon(
+    tint: Color,
+    modifier: Modifier = Modifier,
+    size: Dp = 18.dp,
+) {
+    Canvas(modifier = modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val path = Path().apply {
+            moveTo(w * 0.16f, h * 0.18f)
+            lineTo(w * 0.88f, h * 0.50f)
+            lineTo(w * 0.16f, h * 0.82f)
+            lineTo(w * 0.30f, h * 0.50f)
+            close()
+        }
+        drawPath(path, tint, style = Stroke(width = 1.6.dp.toPx(), join = StrokeJoin.Round))
+    }
+}
+
+@Composable
+fun HudStopIcon(
+    tint: Color,
+    modifier: Modifier = Modifier,
+    size: Dp = 16.dp,
+) {
+    Canvas(modifier = modifier.size(size)) {
+        val side = this.size.minDimension * 0.48f
+        val topLeft = (this.size.minDimension - side) / 2f
+        drawRoundRect(
+            color = tint,
+            topLeft = Offset(topLeft, topLeft),
+            size = Size(side, side),
+            cornerRadius = CornerRadius(2.dp.toPx()),
+        )
+    }
+}
+
+@Composable
+fun HudCopyIcon(
+    tint: Color,
+    modifier: Modifier = Modifier,
+    size: Dp = 15.dp,
+) {
+    Canvas(modifier = modifier.size(size)) {
+        val stroke = 1.3.dp.toPx()
+        val w = this.size.width
+        val h = this.size.height
+        drawRoundRect(
+            color = tint,
+            topLeft = Offset(w * 0.30f, h * 0.30f),
+            size = Size(w * 0.54f, h * 0.54f),
+            cornerRadius = CornerRadius(1.5.dp.toPx()),
+            style = Stroke(width = stroke),
+        )
+        val backPath = Path().apply {
+            moveTo(w * 0.24f, h * 0.68f)
+            lineTo(w * 0.16f, h * 0.68f)
+            lineTo(w * 0.16f, h * 0.16f)
+            lineTo(w * 0.68f, h * 0.16f)
+            lineTo(w * 0.68f, h * 0.24f)
+        }
+        drawPath(backPath, tint, style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
+    }
+}
+
+@Composable
+fun HudCheckIcon(
+    tint: Color,
+    modifier: Modifier = Modifier,
+    size: Dp = 15.dp,
+) {
+    Canvas(modifier = modifier.size(size)) {
+        val stroke = 1.6.dp.toPx()
+        val w = this.size.width
+        val h = this.size.height
+        val path = Path().apply {
+            moveTo(w * 0.18f, h * 0.54f)
+            lineTo(w * 0.40f, h * 0.76f)
+            lineTo(w * 0.84f, h * 0.26f)
+        }
+        drawPath(path, tint, style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
+    }
+}
+
+@Composable
+fun HudMicIcon(
+    tint: Color,
+    modifier: Modifier = Modifier,
+    size: Dp = 18.dp,
+) {
+    Canvas(modifier = modifier.size(size)) {
+        val stroke = 1.4.dp.toPx()
+        val w = this.size.width
+        val h = this.size.height
+        drawRoundRect(
+            color = tint,
+            topLeft = Offset(w * 0.36f, h * 0.14f),
+            size = Size(w * 0.28f, h * 0.44f),
+            cornerRadius = CornerRadius(w * 0.14f, w * 0.14f),
+            style = Stroke(width = stroke),
+        )
+        drawArc(
+            color = tint,
+            startAngle = 0f,
+            sweepAngle = 180f,
+            useCenter = false,
+            topLeft = Offset(w * 0.22f, h * 0.26f),
+            size = Size(w * 0.56f, h * 0.46f),
+            style = Stroke(width = stroke, cap = StrokeCap.Round),
+        )
+        drawLine(tint, Offset(w * 0.50f, h * 0.72f), Offset(w * 0.50f, h * 0.88f), stroke, StrokeCap.Round)
+        drawLine(tint, Offset(w * 0.36f, h * 0.88f), Offset(w * 0.64f, h * 0.88f), stroke, StrokeCap.Round)
+    }
+}
+
+@Composable
+fun HudAttachIcon(
+    tint: Color,
+    modifier: Modifier = Modifier,
+    size: Dp = 18.dp,
+) {
+    Canvas(modifier = modifier.size(size)) {
+        val stroke = 1.4.dp.toPx()
+        val w = this.size.width
+        val h = this.size.height
+        val path = Path().apply {
+            moveTo(w * 0.64f, h * 0.30f)
+            lineTo(w * 0.34f, h * 0.60f)
+            cubicTo(w * 0.24f, h * 0.70f, w * 0.36f, h * 0.82f, w * 0.46f, h * 0.72f)
+            lineTo(w * 0.78f, h * 0.40f)
+            cubicTo(w * 0.90f, h * 0.28f, w * 0.72f, h * 0.10f, w * 0.60f, h * 0.22f)
+            lineTo(w * 0.24f, h * 0.58f)
+            cubicTo(w * 0.12f, h * 0.70f, w * 0.28f, h * 0.88f, w * 0.42f, h * 0.74f)
+            lineTo(w * 0.66f, h * 0.50f)
+        }
+        drawPath(path, tint, style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
+    }
+}
