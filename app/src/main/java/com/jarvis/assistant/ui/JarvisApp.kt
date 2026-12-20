@@ -22,7 +22,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import com.jarvis.assistant.agents.DefaultToolRegistry
+import com.jarvis.assistant.cloud.CloudQuotaSnapshot
 import com.jarvis.assistant.local.LocalModelManager
+import com.jarvis.assistant.security.SecureKeyStore
+import com.jarvis.assistant.settings.JarvisSettingsStore
 import com.jarvis.assistant.state.JarvisChatEngine
 import com.jarvis.assistant.state.JarvisConversationReducer
 import com.jarvis.assistant.state.JarvisConversationState
@@ -34,6 +38,7 @@ import com.jarvis.assistant.ui.chat.JarvisChatScreen
 import com.jarvis.assistant.ui.drawer.JarvisNavigationDrawer
 import com.jarvis.assistant.ui.models.ModelsScreen
 import com.jarvis.assistant.ui.motion.SplashTimings
+import com.jarvis.assistant.ui.settings.SettingsScreen
 import com.jarvis.assistant.ui.motion.rememberReducedMotionEnabled
 import com.jarvis.assistant.ui.splash.JarvisSplashScreen
 import com.jarvis.assistant.ui.theme.JarvisTheme
@@ -81,7 +86,11 @@ fun JarvisApp(
 private fun JarvisMainShell(reducedMotion: Boolean) {
     val context = LocalContext.current
     val modelManager = remember(context) { LocalModelManager.create(context) }
+    val settingsStore = remember(context) { JarvisSettingsStore.create(context) }
+    val keyStore = remember(context) { SecureKeyStore.create(context) }
     val modelSnapshot by modelManager.state.collectAsState()
+    val settings by settingsStore.settings.collectAsState()
+    var keyRevision by remember { mutableIntStateOf(0) }
     var activeModule by remember { mutableStateOf<PlaceholderDestinationKind?>(null) }
     var downloadJobs by remember { mutableStateOf<Map<String, Job>>(emptyMap()) }
     var conversationState by remember { mutableStateOf(JarvisConversationState()) }
@@ -221,7 +230,7 @@ private fun JarvisMainShell(reducedMotion: Boolean) {
                     onDownloadModel = { id ->
                         downloadJobs[id]?.cancel()
                         val job = scope.launch {
-                            modelManager.downloadModel(id)
+                            modelManager.downloadModel(id, requireWifi = settings.wifiOnlyDownloads)
                         }
                         downloadJobs = downloadJobs + (id to job)
                     },
@@ -233,6 +242,34 @@ private fun JarvisMainShell(reducedMotion: Boolean) {
                     onUnloadModel = { modelManager.unloadModel() },
                     onDeleteModel = { id -> modelManager.deleteModel(id) },
                     onDismissNotice = { modelManager.clearNotice() },
+                )
+            }
+
+            PlaceholderDestinationKind.SETTINGS -> {
+                val hasKey = remember(settings.cloudProvider, keyRevision) {
+                    keyStore.hasApiKey(settings.cloudProvider)
+                }
+                SettingsScreen(
+                    settings = settings,
+                    hasApiKeyForActiveProvider = hasKey,
+                    quotaSnapshot = CloudQuotaSnapshot(
+                        lastStatusMessage = if (hasKey) "Key configured · ready" else "No API key configured",
+                    ),
+                    telemetry = modelSnapshot.telemetry,
+                    toolStubs = DefaultToolRegistry.phase3Stubs,
+                    onOpenDrawer = { scope.launch { drawerState.open() } },
+                    onSelectEngine = { settingsStore.setEngineKind(it) },
+                    onSelectProvider = { settingsStore.setCloudProvider(it) },
+                    onSaveEndpoint = { url, model -> settingsStore.setCloudEndpoint(url, model) },
+                    onSaveApiKey = { rawKey ->
+                        keyStore.saveApiKey(settings.cloudProvider, rawKey)
+                        keyRevision += 1
+                    },
+                    onClearApiKey = {
+                        keyStore.clearApiKey(settings.cloudProvider)
+                        keyRevision += 1
+                    },
+                    onToggleWifiOnly = { settingsStore.setWifiOnlyDownloads(it) },
                 )
             }
 
