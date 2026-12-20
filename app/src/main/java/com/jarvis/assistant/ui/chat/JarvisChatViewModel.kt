@@ -61,6 +61,18 @@ class JarvisChatViewModel(
         }
     }
 
+    fun showStatusNotice(message: String, isWarning: Boolean = false) {
+        _uiState.update {
+            it.copy(
+                statusBanner = ChatStatusBanner(
+                    message = message,
+                    isWarning = isWarning,
+                    actionHint = RouteActionHint.NONE,
+                ),
+            )
+        }
+    }
+
     fun dismissBanner() {
         _uiState.update { it.copy(statusBanner = null) }
     }
@@ -82,6 +94,26 @@ class JarvisChatViewModel(
         _uiState.update {
             it.copy(
                 conversations = JarvisConversationReducer.createNewThread(it.conversations),
+                statusBanner = null,
+            )
+        }
+    }
+
+    fun renameThread(threadId: String, newTitle: String) {
+        _uiState.update {
+            it.copy(
+                conversations = JarvisConversationReducer.renameThread(it.conversations, threadId, newTitle),
+            )
+        }
+    }
+
+    fun deleteThread(threadId: String) {
+        if (threadId == _uiState.value.conversations.activeThreadId) {
+            stopStreaming()
+        }
+        _uiState.update {
+            it.copy(
+                conversations = JarvisConversationReducer.deleteThread(it.conversations, threadId),
                 statusBanner = null,
             )
         }

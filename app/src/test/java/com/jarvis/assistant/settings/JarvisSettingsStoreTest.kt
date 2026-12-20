@@ -27,6 +27,7 @@ class JarvisSettingsStoreTest {
         firstSession.setCloudProvider(CloudProviderKind.OPENAI_COMPATIBLE)
         firstSession.setCloudEndpoint("https://proxy.example.com", "custom-model")
         firstSession.setWifiOnlyDownloads(false)
+        firstSession.setThemeMode(com.jarvis.assistant.ui.theme.JarvisThemeMode.LIGHT)
 
         // Simulate app restart with a fresh JarvisSettingsStore instance over same prefs
         val restarted = JarvisSettingsStore(backingStore)
@@ -36,5 +37,6 @@ class JarvisSettingsStoreTest {
         assertEquals("https://proxy.example.com", loaded.cloudBaseUrl)
         assertEquals("custom-model", loaded.cloudModelName)
         assertFalse(loaded.wifiOnlyDownloads)
+        assertEquals(com.jarvis.assistant.ui.theme.JarvisThemeMode.LIGHT, loaded.themeMode)
     }
 }

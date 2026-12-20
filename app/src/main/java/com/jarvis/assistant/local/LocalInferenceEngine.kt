@@ -17,6 +17,7 @@ import java.io.File
 interface LocalInferenceBackend {
     val runtimeLabel: String
     fun generate(modelFile: File?, modelSpec: LocalModelSpec, request: InferenceRequest): Flow<InferenceEvent>
+    fun close() = Unit
 }
 
 class StubLocalInferenceBackend : LocalInferenceBackend {

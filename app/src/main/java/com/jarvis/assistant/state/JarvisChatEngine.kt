@@ -14,18 +14,18 @@ object JarvisChatEngine {
     val starterPrompts: List<StarterPrompt> = listOf(
         StarterPrompt(
             id = "starter-router",
-            label = "Phase 2 routing plan",
-            prompt = "Summarize the Phase 2 hybrid local and cloud routing plan.",
+            label = "Plan a day in Kyoto",
+            prompt = "Plan a relaxed day in Kyoto with a few neighborhood stops and time to rest.",
         ),
         StarterPrompt(
             id = "starter-tablet",
-            label = "Tab S9 Ultra ergonomics",
-            prompt = "How is this HUD tuned for the Galaxy Tab S9 Ultra?",
+            label = "Draft a thoughtful reply",
+            prompt = "Help me draft a thoughtful, warm reply to a friend.",
         ),
         StarterPrompt(
             id = "starter-guardrails",
-            label = "Security guardrails",
-            prompt = "What guardrails should we enforce before public release?",
+            label = "Make a weekly plan",
+            prompt = "Help me make a balanced plan for the week ahead.",
         ),
         StarterPrompt(
             id = "starter-stream",
@@ -37,13 +37,74 @@ object JarvisChatEngine {
     fun currentTimestamp(nowMillis: Long = System.currentTimeMillis()): String =
         SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(nowMillis))
 
+    private val conversationalPrefixes = listOf(
+        Regex("^(hey|hi|hello|yo)\\s+jarvis[,!.:\\s]*", RegexOption.IGNORE_CASE),
+        Regex("^(jarvis)[,!.:\\s]+", RegexOption.IGNORE_CASE),
+        Regex("^(please|pls|kindly)\\s+", RegexOption.IGNORE_CASE),
+        Regex("^(can|could|would|will)\\s+you\\s+(please\\s+)?", RegexOption.IGNORE_CASE),
+        Regex("^(help\\s+me\\s+(to\\s+)?|i\\s+want\\s+you\\s+to\\s+|i\\s+need\\s+(you\\s+to\\s+|to\\s+)?)", RegexOption.IGNORE_CASE),
+        Regex("^(tell\\s+me\\s+(about\\s+)?|explain\\s+(to\\s+me\\s+)?|give\\s+me\\s+|show\\s+me\\s+|write\\s+me\\s+)", RegexOption.IGNORE_CASE),
+    )
+
+    private val trailingStopWords = setOf(
+        "a", "an", "the", "to", "for", "of", "in", "on", "with", "and", "or", "at", "my", "me", "is", "are",
+    )
+
+    /**
+     * Intelligently condenses a user prompt into a clean, readable sidebar thread title:
+     * strips conversational wake/politeness prefixes, removes trailing punctuation,
+     * keeps up to ~6 meaningful words within `maxChars`, and capitalizes cleanly.
+     */
     fun deriveThreadTitle(prompt: String, maxChars: Int = 34): String {
-        val cleaned = prompt.trim().replace(Regex("\\s+"), " ")
+        var cleaned = prompt.trim().replace(Regex("\\s+"), " ")
         if (cleaned.isEmpty()) return "New Chat"
-        return if (cleaned.length <= maxChars) {
-            cleaned
+
+        // Iteratively strip conversational lead-ins (e.g. "Hey Jarvis, can you please ...").
+        var changed = true
+        while (changed) {
+            changed = false
+            for (prefix in conversationalPrefixes) {
+                val stripped = cleaned.replaceFirst(prefix, "")
+                if (stripped != cleaned && stripped.isNotBlank()) {
+                    cleaned = stripped.trim()
+                    changed = true
+                }
+            }
+        }
+
+        // Keep only the first sentence/clause if the prompt has multiple lines or sentences.
+        cleaned = cleaned
+            .split(Regex("[\\n\\r]+|(?<=[.?!])\\s+"))
+            .firstOrNull { it.isNotBlank() }
+            .orEmpty()
+            .trim()
+            .trimEnd('.', '?', '!', ',', ';', ':')
+
+        if (cleaned.isEmpty()) return "New Chat"
+
+        // Condense overly wordy prompts to 6 concise words, trimming dangling articles/prepositions.
+        val words = cleaned.split(" ").filter { it.isNotBlank() }
+        val condensedWords = if (words.size > 6) {
+            val slice = words.take(6).toMutableList()
+            while (slice.size > 2 && slice.last().lowercase(Locale.ROOT) in trailingStopWords) {
+                slice.removeAt(slice.lastIndex)
+            }
+            slice
         } else {
-            cleaned.take(maxChars - 1).trimEnd() + "…"
+            words
+        }
+
+        val sentence = condensedWords.joinToString(" ").replaceFirstChar { ch ->
+            if (ch.isLowerCase()) ch.titlecase(Locale.getDefault()) else ch.toString()
+        }
+
+        return if (sentence.length <= maxChars) {
+            sentence
+        } else {
+            val cut = sentence.take(maxChars - 1)
+            val lastSpace = cut.lastIndexOf(' ')
+            val cleanCut = if (lastSpace > maxChars / 2) cut.take(lastSpace) else cut
+            cleanCut.trimEnd(' ', ',', ';', ':', '-', '—') + "…"
         }
     }
 

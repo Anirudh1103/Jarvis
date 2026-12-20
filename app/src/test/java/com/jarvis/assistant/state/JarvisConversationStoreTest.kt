@@ -41,4 +41,36 @@ class JarvisConversationStoreTest {
         assertFalse(agents.enabled)
         assertTrue(agents.phaseBadge.startsWith("PHASE"))
     }
+
+    @Test
+    fun renameThreadUpdatesTitleAndIgnoresBlank() {
+        val initial = JarvisConversationState()
+        val targetId = initial.threads.first().id
+        val renamed = JarvisConversationReducer.renameThread(initial, targetId, "  Tokyo   Trip Plan  ")
+        assertEquals("Tokyo Trip Plan", renamed.threads.first { it.id == targetId }.title)
+
+        val unchanged = JarvisConversationReducer.renameThread(renamed, targetId, "   ")
+        assertEquals("Tokyo Trip Plan", unchanged.threads.first { it.id == targetId }.title)
+    }
+
+    @Test
+    fun deleteThreadSwitchesActiveOrCreatesFallbackWhenLastDeleted() {
+        val initial = JarvisConversationState()
+        val firstId = initial.threads[0].id
+        val secondId = initial.threads[1].id
+
+        val afterDeleteActive = JarvisConversationReducer.deleteThread(initial, firstId)
+        assertEquals(initial.threads.size - 1, afterDeleteActive.threads.size)
+        assertEquals(secondId, afterDeleteActive.activeThreadId)
+
+        var single = afterDeleteActive
+        while (single.threads.size > 1) {
+            single = JarvisConversationReducer.deleteThread(single, single.threads.first().id)
+        }
+        val lastId = single.threads.first().id
+        val afterDeleteLast = JarvisConversationReducer.deleteThread(single, lastId)
+        assertEquals(1, afterDeleteLast.threads.size)
+        assertEquals("New Chat", afterDeleteLast.activeThread.title)
+        assertTrue(afterDeleteLast.activeThread.messages.isEmpty())
+    }
 }

@@ -3,6 +3,7 @@ package com.jarvis.assistant.local
 import androidx.compose.runtime.Immutable
 
 enum class LocalRuntimeFormat(val label: String, val fileExtension: String) {
+    LITERT_LM(label = "LiteRT-LM (.litertlm)", fileExtension = "litertlm"),
     MEDIAPIPE_TASK(label = "MediaPipe LLM (.task)", fileExtension = "task"),
     LLAMA_CPP_GGUF(label = "llama.cpp (.gguf)", fileExtension = "gguf"),
 }
@@ -24,15 +25,27 @@ data class LocalModelSpec(
 }
 
 /**
- * Curated Phase 2 descriptor catalog for 4-bit quantized ~1B–4B local models.
- * Deliberately omits hardcoded weight URLs so the user can plug in verified
- * MediaPipe `.task` or llama.cpp `.gguf` sources later.
+ * Curated Phase 2 descriptor catalog for ~1B–4B local models stored strictly
+ * in app-specific internal storage (`context.filesDir/models/<fileName>`).
  */
 object LocalModelCatalog {
     private const val GB = 1024L * 1024L * 1024L
     private const val MB = 1024L * 1024L
 
+    val GEMMA_4_E2B_IT_FILE_NAME = "gemma-4-E2B-it.litertlm"
+    const val GEMMA_4_E2B_IT_SIZE_BYTES = 2_481_831_936L
+
     val curatedModels: List<LocalModelSpec> = listOf(
+        LocalModelSpec(
+            id = "gemma-4-E2B-it",
+            displayName = "Gemma 4 E2B IT",
+            parameterLabel = "E2B params",
+            quantizationLabel = "LiteRT-LM",
+            estimatedSizeBytes = GEMMA_4_E2B_IT_SIZE_BYTES,
+            recommendedRamGb = 6,
+            runtimeFormat = LocalRuntimeFormat.LITERT_LM,
+            summary = "Recommended local model imported via SAF or adb into app-private internal storage.",
+        ),
         LocalModelSpec(
             id = "jarvis-compact-1b-q4",
             displayName = "Compact Assistant 1.5B",
@@ -51,7 +64,7 @@ object LocalModelCatalog {
             estimatedSizeBytes = 2L * GB,
             recommendedRamGb = 6,
             runtimeFormat = LocalRuntimeFormat.MEDIAPIPE_TASK,
-            summary = "Recommended tablet default for Galaxy Tab S9 Ultra offline reasoning.",
+            summary = "Alternative MediaPipe bundle slot for Galaxy Tab S9 Ultra offline reasoning.",
         ),
         LocalModelSpec(
             id = "jarvis-reasoning-4b-q4",

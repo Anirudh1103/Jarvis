@@ -16,6 +16,22 @@ class JarvisChatEngineTest {
     }
 
     @Test
+    fun deriveThreadTitleIntelligentlyStripsPrefixesAndSummarizes() {
+        assertEquals(
+            "Plan a day in Kyoto",
+            JarvisChatEngine.deriveThreadTitle("Hey Jarvis, can you please plan a day in Kyoto?"),
+        )
+        assertEquals(
+            "Summarize quarterly milestones",
+            JarvisChatEngine.deriveThreadTitle("Please help me summarize quarterly milestones."),
+        )
+        assertEquals(
+            "Draft a calm reply declining",
+            JarvisChatEngine.deriveThreadTitle("Could you write me draft a calm reply declining the meeting on Friday morning?"),
+        )
+    }
+
+    @Test
     fun appendUserMessageAutoTitlesNewChatAndAddsMessage() {
         val base = JarvisConversationReducer.createNewThread(JarvisConversationState())
         val updated = JarvisConversationReducer.appendUserMessage(

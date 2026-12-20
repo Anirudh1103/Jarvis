@@ -119,4 +119,47 @@ class LocalModelManagerTest {
         assertTrue(events.any { it is InferenceEvent.TokenDelta })
         assertTrue(events.last() is InferenceEvent.Completed)
     }
+
+    @Test
+    fun catalogIncludesGemma4E2BItLiteRtLmEntry() {
+        val gemma = LocalModelCatalog.curatedModels.firstOrNull { it.id == "gemma-4-E2B-it" }
+        assertTrue(gemma != null)
+        assertEquals("gemma-4-E2B-it.litertlm", gemma!!.fileName)
+        assertEquals(LocalRuntimeFormat.LITERT_LM, gemma.runtimeFormat)
+        assertEquals(LocalModelCatalog.GEMMA_4_E2B_IT_SIZE_BYTES, gemma.estimatedSizeBytes)
+    }
+
+    @Test
+    fun importValidatesLiteRtLmHeaderDiskSpaceAndEmptyFile() = runBlocking {
+        val modelsDir = tempFolder.newFolder("models-import")
+        val manager = LocalModelManager(
+            modelsDir = modelsDir,
+            telemetryProvider = object : DeviceTelemetryProvider {
+                override fun snapshot() = telemetry(freeBytes = 10L * 1024L * 1024L * 1024L, wifi = false)
+            },
+        )
+        val modelId = "gemma-4-E2B-it"
+
+        // Empty file rejected
+        manager.importFromStream(modelId, reportedSizeBytes = 0L) { "".byteInputStream() }
+        assertTrue(manager.state.value.states[modelId] is ModelDownloadState.Error)
+
+        // Wrong magic header rejected and .part file removed
+        val badBytes = "NOT_A_MODEL_FILE_HEADER".toByteArray()
+        manager.importFromStream(modelId, reportedSizeBytes = badBytes.size.toLong()) { badBytes.inputStream() }
+        assertTrue(manager.state.value.states[modelId] is ModelDownloadState.Error)
+        assertFalse(File(modelsDir, "gemma-4-E2B-it.litertlm.part").exists())
+
+        // Valid LITERTLM header imports into app-specific storage even without Wi-Fi
+        val goodBytes = byteArrayOf(0x4C, 0x49, 0x54, 0x45, 0x52, 0x54, 0x4C, 0x4D, 1, 0, 0, 0, 9, 0, 0, 0)
+        manager.importFromStream(modelId, reportedSizeBytes = goodBytes.size.toLong()) { goodBytes.inputStream() }
+        assertEquals(ModelDownloadState.Ready, manager.state.value.states[modelId])
+        assertTrue(File(modelsDir, "gemma-4-E2B-it.litertlm").exists())
+
+        // Rescan detects externally pushed file
+        val compact = LocalModelCatalog.curatedModels.first { it.id == "jarvis-compact-1b-q4" }
+        File(modelsDir, compact.fileName).writeText("pushed-via-adb")
+        manager.rescanLocalModels()
+        assertEquals(ModelDownloadState.Ready, manager.state.value.states[compact.id])
+    }
 }

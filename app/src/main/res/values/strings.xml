@@ -6,4 +6,12 @@
     <string name="splash_subtitle_reduced">HUD READY · REDUCED MOTION</string>
     <string name="splash_tap_to_skip">TAP TO SKIP</string>
     <string name="splash_content_description">Jarvis startup ring animation. Tap anywhere to skip.</string>
+    <string name="wake_word_channel_name">Wake-Word Listening</string>
+    <string name="wake_word_channel_description">Low-priority status while Jarvis listens locally for the wake word.</string>
+    <string name="wake_word_notification_listening">Jarvis listening for wake word</string>
+    <string name="wake_word_notification_paused">Jarvis wake word paused</string>
+    <string name="wake_word_action_pause">Pause</string>
+    <string name="wake_word_action_resume">Resume</string>
+    <string name="wake_word_action_stop">Stop</string>
+    <string name="wake_word_tile_label">Jarvis Wake</string>
 </resources>

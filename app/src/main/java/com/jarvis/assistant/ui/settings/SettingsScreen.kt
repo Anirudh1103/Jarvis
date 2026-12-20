@@ -1,11 +1,16 @@
 package com.jarvis.assistant.ui.settings
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -15,22 +20,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -38,562 +35,431 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.disabled
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
-import com.jarvis.assistant.agents.ToolDefinition
-import com.jarvis.assistant.cloud.CloudQuotaSnapshot
-import com.jarvis.assistant.inference.EngineKind
-import com.jarvis.assistant.local.DeviceTelemetrySnapshot
-import com.jarvis.assistant.local.LocalModelGuardrails
-import com.jarvis.assistant.security.CloudProviderKind
-import com.jarvis.assistant.security.SecureKeyStore
-import com.jarvis.assistant.settings.JarvisSettings
-import com.jarvis.assistant.ui.icons.HudAgentsIcon
-import com.jarvis.assistant.ui.icons.HudMenuIcon
-import com.jarvis.assistant.ui.icons.HudSettingsIcon
-import com.jarvis.assistant.ui.theme.JarvisMaterialShapes
+import com.jarvis.assistant.tts.JarvisVoiceVariant
+import com.jarvis.assistant.tts.TtsPlaybackState
+import com.jarvis.assistant.tts.TtsVoiceSettings
+import com.jarvis.assistant.ui.icons.HudChevronDownIcon
+import com.jarvis.assistant.ui.icons.HudMoonIcon
+import com.jarvis.assistant.ui.icons.HudVoiceBarsIcon
+import com.jarvis.assistant.ui.theme.JarvisCardShape
+import com.jarvis.assistant.ui.theme.JarvisChipShape
 import com.jarvis.assistant.ui.theme.JarvisTheme
-import com.jarvis.assistant.ui.theme.hudPanel
-import kotlinx.coroutines.launch
+import com.jarvis.assistant.ui.theme.JarvisThemeMode
+import com.jarvis.assistant.ui.theme.jarvisSurface
 
-const val SETTINGS_SCREEN_TEST_TAG = "jarvis_settings_screen"
-private val MaxSettingsWidth = 860.dp
-
+/**
+ * Clean minimalist `Settings` screen:
+ *  - Appearance: Light / Dark toggle switch
+ *  - Reduce motion: toggle switch
+ *  - Jarvis Voice & Speech: collapsed dropdown holding all voice model & audio tuning controls
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
-    settings: JarvisSettings,
-    hasApiKeyForActiveProvider: Boolean,
-    quotaSnapshot: CloudQuotaSnapshot,
-    telemetry: DeviceTelemetrySnapshot,
-    toolStubs: List<ToolDefinition>,
-    onOpenDrawer: () -> Unit,
-    onSelectEngine: (EngineKind) -> Unit,
-    onSelectProvider: (CloudProviderKind) -> Unit,
-    onSaveEndpoint: (baseUrl: String, modelName: String) -> Unit,
-    onSaveApiKey: (String) -> Unit,
-    onClearApiKey: () -> Unit,
-    onToggleWifiOnly: (Boolean) -> Unit,
+    isTablet: Boolean,
+    themeMode: JarvisThemeMode,
+    reducedMotion: Boolean,
+    onSetDarkMode: (Boolean) -> Unit,
+    onToggleReducedMotion: () -> Unit,
+    ttsState: TtsPlaybackState = TtsPlaybackState(),
+    onSelectTtsVariant: (JarvisVoiceVariant) -> Unit = {},
+    onUpdateTtsSettings: (TtsVoiceSettings) -> Unit = {},
+    onResetTtsSettings: () -> Unit = {},
+    onImportReferenceAudio: (Uri) -> Unit = {},
+    onPreviewTtsVoice: () -> Unit = {},
+    onStopTtsPreview: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    val hudColors = JarvisTheme.hudColors
-    val hudTypography = JarvisTheme.hudTypography
-    val snackbarHostState = remember { SnackbarHostState() }
-    val scope = rememberCoroutineScope()
+    val colors = JarvisTheme.hudColors
+    val type = JarvisTheme.hudTypography
+    val hPad = if (isTablet) 48.dp else 20.dp
+    val isDark = colors.canvas.red < 0.2f
 
-    var baseUrlDraft by remember(settings.cloudProvider, settings.cloudBaseUrl) {
-        mutableStateOf(settings.cloudBaseUrl)
-    }
-    var modelDraft by remember(settings.cloudProvider, settings.cloudModelName) {
-        mutableStateOf(settings.cloudModelName)
-    }
-    var apiKeyDraft by remember(settings.cloudProvider) { mutableStateOf("") }
+    var expandSpeech by remember { mutableStateOf(false) }
 
-    val notify: (String) -> Unit = { message ->
-        scope.launch {
-            snackbarHostState.currentSnackbarData?.dismiss()
-            snackbarHostState.showSnackbar(message)
+    val refImportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            onImportReferenceAudio(uri)
         }
     }
 
-    Scaffold(
+    Box(
         modifier = modifier
             .fillMaxSize()
-            .background(hudColors.voidBackground)
-            .testTag(SETTINGS_SCREEN_TEST_TAG),
-        containerColor = hudColors.voidBackground,
-        snackbarHost = {
-            SnackbarHost(hostState = snackbarHostState) { data ->
-                Box(
-                    modifier = Modifier
-                        .padding(horizontal = 20.dp, vertical = 10.dp)
-                        .hudPanel(
-                            backgroundColor = hudColors.surfaceContainer,
-                            borderColor = hudColors.cyanHairline,
-                            shape = JarvisMaterialShapes.small,
-                        )
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                ) {
-                    Text(
-                        text = data.visuals.message,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = hudColors.iceBlue,
-                    )
-                }
-            }
-        },
-        topBar = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(hudColors.surfaceElevated.copy(alpha = 0.88f))
-                    .statusBarsPadding(),
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    IconButton(
-                        onClick = onOpenDrawer,
-                        modifier = Modifier.semantics { contentDescription = "Open navigation menu" },
-                    ) {
-                        HudMenuIcon(tint = hudColors.textPrimary)
-                    }
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Settings",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = hudColors.textPrimary,
-                        )
-                        Text(
-                            text = "ROUTING · KEYSTORE BYOK · GUARDRAILS",
-                            style = hudTypography.eyebrow,
-                            color = hudColors.textMuted,
-                        )
-                    }
-                    Box(
-                        modifier = Modifier
-                            .hudPanel(
-                                backgroundColor = hudColors.cyanContainer,
-                                borderColor = hudColors.cyanHairline,
-                                shape = JarvisMaterialShapes.extraSmall,
-                            )
-                            .padding(horizontal = 8.dp, vertical = 5.dp),
-                    ) {
-                        Text(
-                            text = settings.selectedEngine.badgeLabel,
-                            style = hudTypography.eyebrow,
-                            color = hudColors.iceBlue,
-                        )
-                    }
-                }
-                HorizontalDivider(thickness = 1.dp, color = hudColors.hairlineBorder)
-            }
-        },
-    ) { innerPadding ->
-        BoxWithConstraints(
+            .background(colors.canvas),
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding)
-                .navigationBarsPadding()
-                .imePadding(),
-            contentAlignment = Alignment.TopCenter,
+                .widthIn(max = 820.dp),
+            contentPadding = PaddingValues(horizontal = hPad, vertical = if (isTablet) 42.dp else 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            val horizontalPadding = if (maxWidth >= 600.dp) 28.dp else 14.dp
-
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(horizontal = horizontalPadding, vertical = 20.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                item(key = "engine-selector") {
-                    SectionCard(
-                        title = "INFERENCE ENGINE",
-                        icon = { HudSettingsIcon(tint = hudColors.cyanAccent, size = 15.dp) },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .widthIn(max = MaxSettingsWidth),
-                    ) {
-                        Text(
-                            text = "Selection persists across app restarts. Auto prefers Local when loaded and falls back to Cloud on errors or thermal limits.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = hudColors.textSecondary,
-                        )
-                        Spacer(modifier = Modifier.height(12.dp))
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            EngineKind.entries.forEach { kind ->
-                                val isSelected = settings.selectedEngine == kind
-                                SelectableHudChip(
-                                    label = kind.displayName,
-                                    selected = isSelected,
-                                    onClick = {
-                                        onSelectEngine(kind)
-                                        notify("Active engine set to ${kind.displayName}")
-                                    },
-                                )
-                            }
-                        }
-                    }
+            item(key = "header") {
+                Column {
+                    Text(text = "PREFERENCES", style = type.mono, color = colors.accent)
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "Settings",
+                        style = if (isTablet) MaterialTheme.typography.displayLarge else MaterialTheme.typography.displayMedium,
+                        color = colors.ink,
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "Make JARVIS work the way you do.",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = colors.muted,
+                    )
+                    Spacer(modifier = Modifier.height(22.dp))
                 }
+            }
 
-                item(key = "cloud-byok") {
-                    SectionCard(
-                        title = "CLOUD BYOK (ANDROID KEYSTORE)",
+            // 1. Appearance — clean Light / Dark toggle switch
+            item(key = "appearance") {
+                SettingsToggleCard(
+                    title = "Appearance",
+                    subtitle = if (isDark) "Dark Obsidian mode" else "Light Alabaster mode",
+                    stateLabel = if (isDark) "Dark" else "Light",
+                    checked = isDark,
+                    onCheckedChange = onSetDarkMode,
+                    icon = { tint -> HudMoonIcon(tint = tint, size = 18.dp) },
+                )
+            }
+
+            // 2. Reduce motion — clean toggle switch
+            item(key = "motion") {
+                SettingsToggleCard(
+                    title = "Reduce motion",
+                    subtitle = "Keep interface animations calm and minimal",
+                    stateLabel = if (reducedMotion) "On" else "Off",
+                    checked = reducedMotion,
+                    onCheckedChange = { onToggleReducedMotion() },
+                    icon = { tint -> HudVoiceBarsIcon(tint = tint, size = 18.dp) },
+                )
+            }
+
+            // 3. Jarvis Voice & Speech dropdown (collapsed by default)
+            item(key = "speech_tuning") {
+                val vs = ttsState.voiceSettings
+                val previewActive = ttsState.activeMessageId == "settings-voice-preview" &&
+                    (ttsState.isSpeaking || ttsState.isLoading)
+                val chevronAngle by animateFloatAsState(
+                    targetValue = if (expandSpeech) 180f else 0f,
+                    animationSpec = tween(durationMillis = if (reducedMotion) 0 else 200),
+                    label = "speech_dropdown_chevron",
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .widthIn(max = MaxSettingsWidth),
-                    ) {
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            CloudProviderKind.entries.forEach { provider ->
-                                SelectableHudChip(
-                                    label = provider.displayName,
-                                    selected = settings.cloudProvider == provider,
-                                    onClick = { onSelectProvider(provider) },
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(14.dp))
-                        HudLabeledField(
-                            label = "BASE URL",
-                            value = baseUrlDraft,
-                            placeholder = settings.cloudProvider.defaultBaseUrl,
-                            onValueChange = { baseUrlDraft = it },
-                        )
-                        Spacer(modifier = Modifier.height(10.dp))
-                        HudLabeledField(
-                            label = "MODEL ID",
-                            value = modelDraft,
-                            placeholder = settings.cloudProvider.defaultModel,
-                            onValueChange = { modelDraft = it },
-                        )
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(
-                                modifier = Modifier
-                                    .size(6.dp)
-                                    .background(
-                                        color = if (hasApiKeyForActiveProvider) hudColors.cyanAccent else hudColors.amberStatus,
-                                        shape = CircleShape,
-                                    ),
+                            .jarvisSurface(
+                                backgroundColor = colors.elevated,
+                                borderColor = if (expandSpeech) colors.accent.copy(alpha = 0.45f) else colors.line,
+                                shape = JarvisCardShape,
                             )
-                            Spacer(modifier = Modifier.width(6.dp))
+                            .clickable(role = Role.Button) { expandSpeech = !expandSpeech }
+                            .padding(horizontal = 18.dp, vertical = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(JarvisChipShape)
+                                .background(colors.card),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            HudVoiceBarsIcon(tint = colors.accent, size = 18.dp)
+                        }
+                        Spacer(modifier = Modifier.width(14.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(text = "Jarvis Voice & Speech", style = MaterialTheme.typography.titleMedium, color = colors.ink)
                             Text(
-                                text = "KEY STATUS: ${SecureKeyStore.redactKeyHint(hasApiKeyForActiveProvider)}",
-                                style = hudTypography.eyebrow,
-                                color = if (hasApiKeyForActiveProvider) hudColors.iceBlue else hudColors.amberStatus,
+                                text = "${ttsState.activeBackend.display} · Speed %.2f×".format(vs.speed),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.muted,
                             )
                         }
-                        Spacer(modifier = Modifier.height(8.dp))
-                        HudLabeledField(
-                            label = "API KEY (ENCRYPTED AT REST · NEVER LOGGED)",
-                            value = apiKeyDraft,
-                            placeholder = "Paste key for ${settings.cloudProvider.displayName}…",
-                            secret = true,
-                            onValueChange = { apiKeyDraft = it },
-                        )
-                        Spacer(modifier = Modifier.height(12.dp))
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            ActionPill(
-                                label = "Save Endpoint",
-                                accent = hudColors.iceBlue,
-                                onClick = {
-                                    onSaveEndpoint(baseUrlDraft, modelDraft)
-                                    notify("Cloud endpoint configuration saved")
-                                },
-                            )
-                            ActionPill(
-                                label = "Save Encrypted Key",
-                                accent = hudColors.cyanAccent,
-                                onClick = {
-                                    if (apiKeyDraft.isBlank()) {
-                                        notify("Paste an API key first")
-                                    } else {
-                                        onSaveApiKey(apiKeyDraft)
-                                        apiKeyDraft = ""
-                                        notify("API key encrypted in Android Keystore")
-                                    }
-                                },
-                            )
-                            if (hasApiKeyForActiveProvider) {
-                                ActionPill(
-                                    label = "Clear Key",
-                                    accent = hudColors.amberStatus,
-                                    onClick = {
-                                        onClearApiKey()
-                                        notify("Encrypted key removed")
-                                    },
-                                )
-                            }
-                        }
-                    }
-                }
-
-                item(key = "endpoint-quota") {
-                    SectionCard(
-                        title = "ENDPOINT, QUOTA & DEVICE STATUS",
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .widthIn(max = MaxSettingsWidth),
-                    ) {
-                        StatusRow(
-                            label = "Cloud Quota",
-                            value = quotaSnapshot.lastStatusMessage,
-                            warning = quotaSnapshot.lastStatusCode == 429 || quotaSnapshot.lastStatusCode == 401,
-                        )
-                        StatusRow(
-                            label = "Local Storage",
-                            value = "${LocalModelGuardrails.formatGb(telemetry.freeStorageBytes)} free",
-                            warning = telemetry.freeStorageBytes < 2L * 1024L * 1024L * 1024L,
-                        )
-                        StatusRow(
-                            label = "Thermal / Battery",
-                            value = "${telemetry.thermalState.label} · ${telemetry.batteryPercent}%${if (telemetry.isCharging) " (Charging)" else ""}",
-                            warning = telemetry.thermalState.isWarning,
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Wi-Fi-only model downloads",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = hudColors.textPrimary,
-                                )
-                                Text(
-                                    text = "Protects metered data when fetching 1B–4B Q4 weights.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = hudColors.textMuted,
-                                )
-                            }
-                            Switch(
-                                checked = settings.wifiOnlyDownloads,
-                                onCheckedChange = onToggleWifiOnly,
-                                colors = SwitchDefaults.colors(
-                                    checkedThumbColor = hudColors.voidBackground,
-                                    checkedTrackColor = hudColors.cyanAccent,
-                                ),
-                            )
-                        }
-                    }
-                }
-
-                item(key = "phase-3-stubs") {
-                    SectionCard(
-                        title = "PHASE 3 TOOL-CALL STUBS (NON-EXECUTING)",
-                        icon = { HudAgentsIcon(tint = hudColors.textMuted, size = 15.dp) },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .widthIn(max = MaxSettingsWidth),
-                    ) {
+                        Spacer(modifier = Modifier.width(10.dp))
                         Text(
-                            text = "Interfaces are registered for future connected agents. No mutating external app actions execute in Phase 2.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = hudColors.textMuted,
+                            text = if (expandSpeech) "Hide" else "Voice",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = colors.accent,
                         )
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            toolStubs.forEach { tool ->
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .semantics { disabled() }
-                                        .alpha(0.66f)
-                                        .hudPanel(
-                                            backgroundColor = hudColors.surfaceContainer.copy(alpha = 0.5f),
-                                            borderColor = hudColors.hairlineBorder,
-                                            shape = JarvisMaterialShapes.small,
-                                        )
-                                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = tool.displayName,
-                                            style = MaterialTheme.typography.titleSmall,
-                                            color = hudColors.textSecondary,
-                                        )
-                                        Text(
-                                            text = tool.description,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = hudColors.textMuted,
-                                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        HudChevronDownIcon(
+                            tint = colors.accent,
+                            size = 14.dp,
+                            modifier = Modifier.rotate(chevronAngle),
+                        )
+                    }
+                    AnimatedVisibility(visible = expandSpeech) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .jarvisSurface(colors.elevated, colors.line, JarvisCardShape)
+                                .padding(18.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp),
+                        ) {
+                            Text("VOICE MODEL", style = type.mono, color = colors.accent)
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                JarvisVoiceVariant.entries.forEach { variant ->
+                                    val installed = when (variant) {
+                                        JarvisVoiceVariant.LUX_ZIPVOICE -> ttsState.luxModelInstalled && ttsState.referenceAudioReady
+                                        JarvisVoiceVariant.SYSTEM_ANDROID -> true
                                     }
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Box(
-                                        modifier = Modifier
-                                            .hudPanel(
-                                                backgroundColor = if (tool.mutating) hudColors.amberContainer else hudColors.surfaceContainer,
-                                                borderColor = if (tool.mutating) hudColors.amberHairline else hudColors.hairlineBorder,
-                                                shape = JarvisMaterialShapes.extraSmall,
-                                            )
-                                            .padding(horizontal = 6.dp, vertical = 3.dp),
-                                    ) {
-                                        Text(
-                                            text = if (tool.mutating) "MUTATING · LOCKED" else "READ · LOCKED",
-                                            style = hudTypography.eyebrow,
-                                            color = if (tool.mutating) hudColors.amberStatus else hudColors.textMuted,
-                                        )
-                                    }
+                                    val selected = vs.variant == variant
+                                    MiniChip(
+                                        label = "${variant.label}${if (installed) " ✓" else ""}",
+                                        accent = if (selected) colors.accent else colors.muted,
+                                        onClick = { onSelectTtsVariant(variant) },
+                                    )
                                 }
                             }
+                            Text(
+                                text = vs.variant.description,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.muted,
+                            )
+
+                            TtsSliderControl(
+                                label = "Speaking Speed",
+                                valueLabel = "%.2f×  (%s)".format(
+                                    vs.speed,
+                                    when {
+                                        vs.speed <= 0.80f -> "Slow"
+                                        vs.speed <= 1.02f -> "Natural"
+                                        else -> "Brisk"
+                                    },
+                                ),
+                                value = vs.speed,
+                                range = 0.60f..1.40f,
+                                onValueChange = { onUpdateTtsSettings(vs.copy(speed = it)) },
+                            )
+
+                            TtsSliderControl(
+                                label = "Quality Steps (num_steps)",
+                                valueLabel = "${vs.numSteps} steps  (6 = smoother)",
+                                value = vs.numSteps.toFloat(),
+                                range = 2f..10f,
+                                onValueChange = { onUpdateTtsSettings(vs.copy(numSteps = it.toInt().coerceIn(2, 10))) },
+                            )
+
+                            TtsSliderControl(
+                                label = "Guidance Scale",
+                                valueLabel = "%.2f  (2.8 = balanced)".format(vs.guidanceScale),
+                                value = vs.guidanceScale,
+                                range = 1.0f..4.0f,
+                                onValueChange = { onUpdateTtsSettings(vs.copy(guidanceScale = it)) },
+                            )
+
+                            TtsSliderControl(
+                                label = "Tone Stability (t_shift)",
+                                valueLabel = "%.2f".format(vs.tShift),
+                                value = vs.tShift,
+                                range = 0.20f..1.00f,
+                                onValueChange = { onUpdateTtsSettings(vs.copy(tShift = it)) },
+                            )
+
+                            TtsSliderControl(
+                                label = "Sentence Pause",
+                                valueLabel = "%.2f×".format(vs.silenceScale),
+                                value = vs.silenceScale,
+                                range = 0.10f..0.80f,
+                                onValueChange = { onUpdateTtsSettings(vs.copy(silenceScale = it)) },
+                            )
+
+                            TtsSliderControl(
+                                label = "Output Gain (Headroom)",
+                                valueLabel = "${(vs.outputGain * 100).toInt()}%",
+                                value = vs.outputGain,
+                                range = 0.35f..1.00f,
+                                onValueChange = { onUpdateTtsSettings(vs.copy(outputGain = it)) },
+                            )
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("Warmth / De-Buzz Filter", style = MaterialTheme.typography.titleSmall, color = colors.ink)
+                                    Text("Softly rolls off metallic int8 vocoder hiss", style = MaterialTheme.typography.bodySmall, color = colors.muted)
+                                }
+                                Switch(
+                                    checked = vs.warmthFilterEnabled,
+                                    onCheckedChange = { onUpdateTtsSettings(vs.copy(warmthFilterEnabled = it)) },
+                                    colors = SwitchDefaults.colors(checkedThumbColor = colors.ctaInk, checkedTrackColor = colors.accent),
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("Soft-Knee Limiter", style = MaterialTheme.typography.titleSmall, color = colors.ink)
+                                    Text("Auto-levels peaks without coloring clean speech", style = MaterialTheme.typography.bodySmall, color = colors.muted)
+                                }
+                                Switch(
+                                    checked = vs.softLimiterEnabled,
+                                    onCheckedChange = { onUpdateTtsSettings(vs.copy(softLimiterEnabled = it)) },
+                                    colors = SwitchDefaults.colors(checkedThumbColor = colors.ctaInk, checkedTrackColor = colors.accent),
+                                )
+                            }
+
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                MiniChip(
+                                    label = if (previewActive) "Stop Preview" else "Preview Voice",
+                                    accent = colors.accent,
+                                    onClick = if (previewActive) onStopTtsPreview else onPreviewTtsVoice,
+                                )
+                                MiniChip("Reset Defaults", colors.gold, onResetTtsSettings)
+                                MiniChip("Import Voice Clip", colors.ink) {
+                                    refImportLauncher.launch(arrayOf("audio/*"))
+                                }
+                            }
+
+                            val statsLine = ttsState.lastStats?.let { st ->
+                                "Last clip: ${st.sampleRate} Hz · peak %.2f · rms %.2f · raw clipped ${st.clippedBeforeLimit}".format(
+                                    st.rawPeak,
+                                    st.rms,
+                                )
+                            }
+                            val ttsDetail = ttsState.errorMessage ?: ttsState.statusNote ?: statsLine
+                            if (ttsDetail != null) {
+                                Text(
+                                    text = ttsDetail,
+                                    style = type.mono,
+                                    color = if (ttsState.errorMessage != null) colors.gold else colors.muted,
+                                )
+                            }
                         }
                     }
                 }
             }
-        }
-    }
-}
 
-@Composable
-private fun SectionCard(
-    title: String,
-    modifier: Modifier = Modifier,
-    icon: (@Composable () -> Unit)? = null,
-    content: @Composable () -> Unit,
-) {
-    val hudColors = JarvisTheme.hudColors
-    val hudTypography = JarvisTheme.hudTypography
-    Column(
-        modifier = modifier
-            .hudPanel(
-                backgroundColor = hudColors.surfaceElevated,
-                borderColor = hudColors.hairlineBorder,
-                shape = JarvisMaterialShapes.medium,
-            )
-            .padding(16.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            if (icon != null) {
-                icon()
-                Spacer(modifier = Modifier.width(8.dp))
+            item(key = "footer") {
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(text = "JARVIS  /  VERSION 1.0.0", style = type.mono, color = colors.muted)
             }
-            Text(text = title, style = hudTypography.eyebrow, color = hudColors.cyanAccent)
         }
-        Spacer(modifier = Modifier.height(10.dp))
-        content()
     }
 }
 
 @Composable
-private fun SelectableHudChip(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
+private fun SettingsToggleCard(
+    title: String,
+    subtitle: String,
+    stateLabel: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    icon: @Composable (Color) -> Unit,
 ) {
-    val hudColors = JarvisTheme.hudColors
-    Box(
+    val colors = JarvisTheme.hudColors
+    Row(
         modifier = Modifier
-            .clip(JarvisMaterialShapes.small)
-            .background(
-                if (selected) hudColors.cyanContainer else hudColors.surfaceContainer,
-                JarvisMaterialShapes.small,
-            )
-            .border(
-                width = 1.dp,
-                color = if (selected) hudColors.cyanAccent else hudColors.hairlineBorder,
-                shape = JarvisMaterialShapes.small,
-            )
-            .clickable(role = Role.RadioButton, onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 9.dp),
+            .fillMaxWidth()
+            .jarvisSurface(colors.elevated, colors.line, JarvisCardShape)
+            .clickable(role = Role.Switch) { onCheckedChange(!checked) }
+            .padding(horizontal = 18.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(JarvisChipShape)
+                .background(colors.card),
+            contentAlignment = Alignment.Center,
+        ) {
+            icon(colors.accent)
+        }
+        Spacer(modifier = Modifier.width(14.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(text = title, style = MaterialTheme.typography.titleMedium, color = colors.ink)
+            Text(text = subtitle, style = MaterialTheme.typography.bodySmall, color = colors.muted)
+        }
+        Spacer(modifier = Modifier.width(10.dp))
         Text(
-            text = label,
+            text = stateLabel,
             style = MaterialTheme.typography.labelLarge,
-            color = if (selected) hudColors.iceBlue else hudColors.textSecondary,
+            color = colors.accent,
+        )
+        Spacer(modifier = Modifier.width(10.dp))
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = colors.ctaInk,
+                checkedTrackColor = colors.accent,
+                uncheckedThumbColor = colors.ink,
+                uncheckedTrackColor = colors.card,
+                uncheckedBorderColor = colors.lineStrong,
+            ),
         )
     }
 }
 
 @Composable
-private fun ActionPill(
-    label: String,
-    accent: androidx.compose.ui.graphics.Color,
-    onClick: () -> Unit,
-) {
+private fun MiniChip(label: String, accent: Color, onClick: () -> Unit) {
+    val colors = JarvisTheme.hudColors
     Box(
         modifier = Modifier
-            .clip(JarvisMaterialShapes.small)
-            .background(accent.copy(alpha = 0.12f), JarvisMaterialShapes.small)
-            .border(1.dp, accent.copy(alpha = 0.5f), JarvisMaterialShapes.small)
+            .clip(JarvisChipShape)
+            .background(colors.card)
+            .border(1.dp, accent.copy(alpha = 0.45f), JarvisChipShape)
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 8.dp),
     ) {
-        Text(text = label, style = MaterialTheme.typography.labelLarge, color = accent)
+        Text(text = label, style = MaterialTheme.typography.bodySmall, color = accent)
     }
 }
 
 @Composable
-private fun HudLabeledField(
+private fun TtsSliderControl(
     label: String,
-    value: String,
-    placeholder: String,
-    secret: Boolean = false,
-    onValueChange: (String) -> Unit,
+    valueLabel: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    onValueChange: (Float) -> Unit,
 ) {
-    val hudColors = JarvisTheme.hudColors
-    val hudTypography = JarvisTheme.hudTypography
-    Column {
-        Text(text = label, style = hudTypography.eyebrow, color = hudColors.textMuted)
-        Spacer(modifier = Modifier.height(4.dp))
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .hudPanel(
-                    backgroundColor = hudColors.surfaceContainer,
-                    borderColor = hudColors.hairlineBorderStrong,
-                    shape = JarvisMaterialShapes.small,
-                )
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+    val colors = JarvisTheme.hudColors
+    val type = JarvisTheme.hudTypography
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (value.isEmpty()) {
-                Text(
-                    text = placeholder,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = hudColors.textMuted,
-                )
-            }
-            BasicTextField(
-                value = value,
-                onValueChange = onValueChange,
-                textStyle = MaterialTheme.typography.bodySmall.copy(color = hudColors.textPrimary),
-                cursorBrush = SolidColor(hudColors.cyanAccent),
-                singleLine = true,
-                visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
-                modifier = Modifier.fillMaxWidth(),
-            )
+            Text(text = label, style = MaterialTheme.typography.titleSmall, color = colors.ink)
+            Text(text = valueLabel, style = type.mono, color = colors.accent)
         }
-    }
-}
-
-@Composable
-private fun StatusRow(
-    label: String,
-    value: String,
-    warning: Boolean,
-) {
-    val hudColors = JarvisTheme.hudColors
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-        Text(text = label, style = MaterialTheme.typography.bodySmall, color = hudColors.textSecondary)
-        Text(
-            text = value,
-            style = MaterialTheme.typography.labelMedium,
-            color = if (warning) hudColors.amberStatus else hudColors.iceBlue,
+        Slider(
+            value = value,
+            onValueChange = onValueChange,
+            valueRange = range,
+            colors = SliderDefaults.colors(
+                thumbColor = colors.accent,
+                activeTrackColor = colors.accent,
+                inactiveTrackColor = colors.lineStrong,
+            ),
         )
     }
 }

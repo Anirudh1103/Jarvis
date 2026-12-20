@@ -6,6 +6,7 @@ import com.jarvis.assistant.security.CloudProviderConfig
 import com.jarvis.assistant.security.CloudProviderKind
 import com.jarvis.assistant.security.KeyValueStore
 import com.jarvis.assistant.security.SharedPreferencesKeyValueStore
+import com.jarvis.assistant.ui.theme.JarvisThemeMode
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -20,6 +21,7 @@ data class JarvisSettings(
     val cloudBaseUrl: String = CloudProviderKind.GEMINI.defaultBaseUrl,
     val cloudModelName: String = CloudProviderKind.GEMINI.defaultModel,
     val wifiOnlyDownloads: Boolean = true,
+    val themeMode: JarvisThemeMode = JarvisThemeMode.DARK,
 ) {
     fun toCloudConfig(hasApiKey: Boolean): CloudProviderConfig = CloudProviderConfig(
         provider = cloudProvider,
@@ -44,6 +46,7 @@ class JarvisSettingsStore(
         val modelName = store.getString(KEY_CLOUD_MODEL)?.takeIf { it.isNotBlank() }
             ?: provider.defaultModel
         val wifiOnly = store.getString(KEY_WIFI_ONLY)?.toBooleanStrictOrNull() ?: true
+        val themeMode = JarvisThemeMode.fromId(store.getString(KEY_THEME_MODE))
 
         return JarvisSettings(
             selectedEngine = engine,
@@ -51,6 +54,7 @@ class JarvisSettingsStore(
             cloudBaseUrl = baseUrl,
             cloudModelName = modelName,
             wifiOnlyDownloads = wifiOnly,
+            themeMode = themeMode,
         )
     }
 
@@ -84,6 +88,11 @@ class JarvisSettingsStore(
         _settings.value = _settings.value.copy(wifiOnlyDownloads = enabled)
     }
 
+    fun setThemeMode(mode: JarvisThemeMode) {
+        store.putString(KEY_THEME_MODE, mode.id)
+        _settings.value = _settings.value.copy(themeMode = mode)
+    }
+
     companion object {
         private const val PREFS_NAME = "jarvis_settings"
         const val KEY_ENGINE_KIND = "selected_engine_kind"
@@ -91,6 +100,7 @@ class JarvisSettingsStore(
         const val KEY_CLOUD_BASE_URL = "cloud_base_url"
         const val KEY_CLOUD_MODEL = "cloud_model_name"
         const val KEY_WIFI_ONLY = "wifi_only_downloads"
+        const val KEY_THEME_MODE = "theme_mode"
 
         fun create(context: Context): JarvisSettingsStore {
             val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)

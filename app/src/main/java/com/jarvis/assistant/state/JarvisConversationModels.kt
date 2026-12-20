@@ -75,63 +75,44 @@ object MockConversationSeed {
     fun initialThreads(): List<ConversationThread> = listOf(
         ConversationThread(
             id = "thread-briefing",
-            title = "Morning Systems Briefing",
-            updatedAtLabel = "NOW",
-            messages = listOf(
-                ChatMessage(
-                    id = "m-1",
-                    role = MessageRole.ASSISTANT,
-                    text = "Good afternoon. Phase 1 mock shell is online on your Galaxy Tab S9 Ultra layout.\n\nNo network calls or model SDKs are active—every reply is simulated locally so you can inspect motion, drawer ergonomics, and IME composer behavior.",
-                    timestamp = "15:04",
-                ),
-                ChatMessage(
-                    id = "m-2",
-                    role = MessageRole.USER,
-                    text = "Give me a quick overview of the Phase 2 hybrid router plan.",
-                    timestamp = "15:05",
-                ),
-                ChatMessage(
-                    id = "m-3",
-                    role = MessageRole.ASSISTANT,
-                    text = "Phase 2 introduces a ModelRouter that prefers on-device quantized models for low-latency offline prompts and falls back to free-tier cloud APIs with Keystore-backed BYOK keys and HTTP 429 retry handling.\n\nBoth Models and Settings stay locked in the side menu until Phase 2 lands.",
-                    timestamp = "15:05",
-                ),
-            ),
+            title = "A calm visit to Kyoto",
+            updatedAtLabel = "09:12",
+            messages = emptyList(),
         ),
         ConversationThread(
-            id = "thread-s9-ultra",
-            title = "Tab S9 Ultra Ergonomics",
-            updatedAtLabel = "2H",
+            id = "thread-health",
+            title = "Quarterly planning notes",
+            updatedAtLabel = "Yesterday",
             messages = listOf(
                 ChatMessage(
                     id = "m-4",
                     role = MessageRole.USER,
-                    text = "How should the reading column scale in landscape on a 14.6-inch tablet?",
+                    text = "Summarize the key milestones for this quarter.",
                     timestamp = "13:12",
                 ),
                 ChatMessage(
                     id = "m-5",
                     role = MessageRole.ASSISTANT,
-                    text = "Constrained reading width (~860 dp max) keeps line lengths comfortable while letting the obsidian margins breathe. Both the message stream and composer stay centered on wide viewports and fill cleanly on phones.",
+                    text = "1. Local LiteRT-LM runtime (Gemma 4 E2B IT) ready on Galaxy Tab S9 Ultra.\n2. Cloud BYOK client encrypted with Android Keystore AES-256-GCM.\n3. Always-on wake word and dual-mode Obsidian/Alabaster UI wired.",
                     timestamp = "13:12",
                 ),
             ),
         ),
         ConversationThread(
-            id = "thread-roadmap",
-            title = "Jarvis Architecture Notes",
-            updatedAtLabel = "YDAY",
+            id = "thread-model-test",
+            title = "A clearer project update",
+            updatedAtLabel = "Dec 18",
             messages = listOf(
                 ChatMessage(
                     id = "m-6",
                     role = MessageRole.USER,
-                    text = "List the guardrails we want before public release.",
+                    text = "Draft a crisp status update for the team.",
                     timestamp = "20:41",
                 ),
                 ChatMessage(
                     id = "m-7",
                     role = MessageRole.ASSISTANT,
-                    text = "1. Keep all API keys and tokens out of the APK (Android Keystore / EncryptedSharedPreferences).\n2. Guard local model downloads behind thermal, battery, and free-storage checks.\n3. Avoid copyrighted logos and run a trademark check before any public release.",
+                    text = "The fresh dual-mode UI is live with full Tablet rail and Mobile navigation, real on-device Gemma 4 inference, and keyboard-safe capsule composer.",
                     timestamp = "20:42",
                 ),
             ),

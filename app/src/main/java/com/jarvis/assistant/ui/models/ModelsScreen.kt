@@ -1,11 +1,14 @@
 package com.jarvis.assistant.ui.models
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -15,26 +18,16 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -42,526 +35,268 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.jarvis.assistant.local.DeviceTelemetrySnapshot
+import com.jarvis.assistant.inference.EngineKind
 import com.jarvis.assistant.local.LocalModelGuardrails
-import com.jarvis.assistant.local.LocalModelSpec
 import com.jarvis.assistant.local.ModelDownloadState
 import com.jarvis.assistant.local.ModelManagerSnapshot
-import com.jarvis.assistant.ui.icons.HudMenuIcon
-import com.jarvis.assistant.ui.icons.HudModelsIcon
-import com.jarvis.assistant.ui.theme.JarvisMaterialShapes
+import com.jarvis.assistant.ui.components.JarvisStarGlyph
+import com.jarvis.assistant.ui.icons.HudArrowLeftIcon
+import com.jarvis.assistant.ui.icons.HudArrowRightIcon
+import com.jarvis.assistant.ui.icons.HudDocIcon
+import com.jarvis.assistant.ui.theme.JarvisCardShape
+import com.jarvis.assistant.ui.theme.JarvisChipShape
+import com.jarvis.assistant.ui.theme.JarvisPillShape
 import com.jarvis.assistant.ui.theme.JarvisTheme
-import com.jarvis.assistant.ui.theme.hudPanel
+import com.jarvis.assistant.ui.theme.jarvisSurface
 
-const val MODELS_SCREEN_TEST_TAG = "jarvis_models_screen"
-private val MaxModelsWidth = 860.dp
-
+/**
+ * Exact `08 · Model picker` screen from Figma (`JARVIS Core` / `JARVIS Deep` + `← Back to chat`),
+ * with a clean expandable manager for importing/loading `gemma-4-E2B-it.litertlm` from disk.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ModelsScreen(
+    isTablet: Boolean,
+    selectedEngine: EngineKind,
     snapshot: ModelManagerSnapshot,
-    onOpenDrawer: () -> Unit,
-    onRefreshTelemetry: () -> Unit,
-    onUrlChange: (String, String) -> Unit,
-    onDownloadModel: (String) -> Unit,
-    onCancelDownload: (String) -> Unit,
-    onLoadModel: (String, Boolean) -> Unit,
+    onSelectEngine: (EngineKind) -> Unit,
+    onRefreshModels: () -> Unit,
+    onImportModel: (String, Uri) -> Unit,
+    onLoadModel: (String) -> Unit,
     onUnloadModel: () -> Unit,
     onDeleteModel: (String) -> Unit,
-    onDismissNotice: () -> Unit,
+    onBackToChat: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val hudColors = JarvisTheme.hudColors
-    val hudTypography = JarvisTheme.hudTypography
-    val snackbarHostState = remember { SnackbarHostState() }
+    val colors = JarvisTheme.hudColors
+    val type = JarvisTheme.hudTypography
+    val hPad = if (isTablet) 48.dp else 20.dp
+    var showStorage by remember { mutableStateOf(false) }
+    var pendingImportId by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(Unit) {
-        onRefreshTelemetry()
+    val importLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        val id = pendingImportId
+        pendingImportId = null
+        if (uri != null && id != null) onImportModel(id, uri)
     }
 
-    LaunchedEffect(snapshot.lastNotice) {
-        val notice = snapshot.lastNotice ?: return@LaunchedEffect
-        snackbarHostState.currentSnackbarData?.dismiss()
-        snackbarHostState.showSnackbar(notice)
-        onDismissNotice()
-    }
+    val coreSelected = selectedEngine != EngineKind.CLOUD
+    val gemmaSpec = snapshot.models.firstOrNull { it.id == "gemma-4-E2B-it" } ?: snapshot.models.first()
+    val gemmaState = snapshot.states[gemmaSpec.id] ?: ModelDownloadState.Idle
 
-    Scaffold(
+    Box(
         modifier = modifier
             .fillMaxSize()
-            .background(hudColors.voidBackground)
-            .testTag(MODELS_SCREEN_TEST_TAG),
-        containerColor = hudColors.voidBackground,
-        snackbarHost = {
-            SnackbarHost(hostState = snackbarHostState) { data ->
-                Box(
-                    modifier = Modifier
-                        .padding(horizontal = 20.dp, vertical = 10.dp)
-                        .hudPanel(
-                            backgroundColor = hudColors.surfaceContainer,
-                            borderColor = hudColors.cyanHairline,
-                            shape = JarvisMaterialShapes.small,
-                        )
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                ) {
-                    Text(
-                        text = data.visuals.message,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = hudColors.iceBlue,
-                    )
-                }
-            }
-        },
-        topBar = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(hudColors.surfaceElevated.copy(alpha = 0.88f))
-                    .statusBarsPadding(),
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    IconButton(
-                        onClick = onOpenDrawer,
-                        modifier = Modifier.semantics { contentDescription = "Open navigation menu" },
-                    ) {
-                        HudMenuIcon(tint = hudColors.textPrimary)
-                    }
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Local Models",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = hudColors.textPrimary,
-                        )
-                        Text(
-                            text = "APP-SPECIFIC STORAGE · 4-BIT QUANTIZED",
-                            style = hudTypography.eyebrow,
-                            color = hudColors.textMuted,
-                        )
-                    }
-                    Box(
-                        modifier = Modifier
-                            .hudPanel(
-                                backgroundColor = hudColors.surfaceContainer,
-                                borderColor = hudColors.cyanHairline,
-                                shape = JarvisMaterialShapes.extraSmall,
-                            )
-                            .padding(horizontal = 8.dp, vertical = 5.dp),
-                    ) {
-                        Text(
-                            text = if (snapshot.loadedModelId != null) "LOADED" else "STANDBY",
-                            style = hudTypography.eyebrow,
-                            color = if (snapshot.loadedModelId != null) hudColors.cyanAccent else hudColors.textSecondary,
-                        )
-                    }
-                }
-                HorizontalDivider(thickness = 1.dp, color = hudColors.hairlineBorder)
-            }
-        },
-    ) { innerPadding ->
-        BoxWithConstraints(
+            .background(colors.canvas),
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding)
-                .navigationBarsPadding(),
-            contentAlignment = Alignment.TopCenter,
+                .widthIn(max = 820.dp),
+            contentPadding = PaddingValues(horizontal = hPad, vertical = if (isTablet) 42.dp else 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            val horizontalPadding = if (maxWidth >= 600.dp) 28.dp else 14.dp
-
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(horizontal = horizontalPadding, vertical = 20.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                item(key = "telemetry") {
-                    TelemetrySummaryCard(
-                        telemetry = snapshot.telemetry,
-                        onRefresh = onRefreshTelemetry,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .widthIn(max = MaxModelsWidth),
+            item(key = "header") {
+                Column {
+                    Text(text = "MODEL SELECTOR", style = type.mono, color = colors.accent)
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "Choose a model",
+                        style = if (isTablet) MaterialTheme.typography.displayLarge else MaterialTheme.typography.displayMedium,
+                        color = colors.ink,
                     )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "Match the model to the work you're doing.",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = colors.muted,
+                    )
+                    Spacer(modifier = Modifier.height(22.dp))
                 }
+            }
 
-                item(key = "section-header") {
-                    Row(
+            item(key = "core") {
+                ModelChoiceCard(
+                    title = "JARVIS Core",
+                    subtitle = if (snapshot.loadedModelId == gemmaSpec.id) {
+                        "${gemmaSpec.displayName} loaded on-device"
+                    } else {
+                        "Balanced for everyday questions · Local LiteRT-LM"
+                    },
+                    badge = if (coreSelected) "Default" else "Select",
+                    selected = coreSelected,
+                    onClick = {
+                        onSelectEngine(EngineKind.AUTO)
+                        if (gemmaState is ModelDownloadState.Ready && snapshot.loadedModelId != gemmaSpec.id) {
+                            onLoadModel(gemmaSpec.id)
+                        }
+                    },
+                    icon = { tint -> JarvisStarGlyph(tint = tint, size = 18.dp) },
+                )
+            }
+
+            item(key = "deep") {
+                ModelChoiceCard(
+                    title = "JARVIS Deep",
+                    subtitle = "More time for complex reasoning · Cloud BYOK",
+                    badge = if (!coreSelected) "Active" else "Select",
+                    selected = !coreSelected,
+                    onClick = { onSelectEngine(EngineKind.CLOUD) },
+                    icon = { tint -> HudDocIcon(tint = tint, size = 18.dp) },
+                )
+            }
+
+            item(key = "storage-toggle") {
+                Text(
+                    text = if (showStorage) "HIDE LOCAL STORAGE & IMPORT" else "MANAGE LOCAL MODEL FILES",
+                    style = type.mono,
+                    color = colors.accent,
+                    modifier = Modifier
+                        .clip(JarvisChipShape)
+                        .clickable(role = Role.Button) { showStorage = !showStorage }
+                        .padding(horizontal = 4.dp, vertical = 8.dp),
+                )
+            }
+
+            item(key = "storage-panel") {
+                AnimatedVisibility(visible = showStorage) {
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .widthIn(max = MaxModelsWidth)
-                            .padding(top = 6.dp, start = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                            .jarvisSurface(colors.elevated, colors.line, JarvisCardShape)
+                            .padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        HudModelsIcon(tint = hudColors.cyanAccent, size = 16.dp)
-                        Spacer(modifier = Modifier.width(8.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(gemmaSpec.displayName, style = MaterialTheme.typography.titleMedium, color = colors.ink)
+                            Text(
+                                text = "${LocalModelGuardrails.formatGb(snapshot.telemetry.freeStorageBytes)} FREE",
+                                style = type.mono,
+                                color = colors.muted,
+                            )
+                        }
                         Text(
-                            text = "CURATED 1B–4B PROFILES",
-                            style = hudTypography.eyebrow,
-                            color = hudColors.textSecondary,
+                            text = "files/models/${gemmaSpec.fileName}",
+                            style = type.mono,
+                            color = colors.muted,
                         )
+                        if (gemmaState is ModelDownloadState.Downloading) {
+                            LinearProgressIndicator(
+                                progress = { gemmaState.progress },
+                                modifier = Modifier.fillMaxWidth().height(5.dp).clip(CircleShape),
+                                color = colors.accent,
+                                trackColor = colors.card,
+                            )
+                        }
+                        snapshot.lastNotice?.let {
+                            Text(it, style = MaterialTheme.typography.bodySmall, color = colors.accent)
+                        }
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            ChipButton("Refresh", colors.ink, onRefreshModels)
+                            ChipButton("Import .litertlm", colors.accent) {
+                                pendingImportId = gemmaSpec.id
+                                importLauncher.launch(arrayOf("*/*"))
+                            }
+                            when (gemmaState) {
+                                is ModelDownloadState.Loaded -> {
+                                    ChipButton("Unload", colors.gold, onUnloadModel)
+                                    ChipButton("Delete", colors.muted) { onDeleteModel(gemmaSpec.id) }
+                                }
+                                is ModelDownloadState.Ready -> {
+                                    ChipButton("Load", colors.accent) { onLoadModel(gemmaSpec.id) }
+                                    ChipButton("Delete", colors.muted) { onDeleteModel(gemmaSpec.id) }
+                                }
+                                else -> Unit
+                            }
+                        }
                     }
                 }
+            }
 
-                items(items = snapshot.models, key = { it.id }) { spec ->
-                    ModelProfileCard(
-                        spec = spec,
-                        downloadState = snapshot.states[spec.id] ?: ModelDownloadState.Idle,
-                        customUrl = snapshot.customUrls[spec.id].orEmpty(),
-                        isLoaded = snapshot.loadedModelId == spec.id,
-                        onUrlChange = { onUrlChange(spec.id, it) },
-                        onDownload = { onDownloadModel(spec.id) },
-                        onCancel = { onCancelDownload(spec.id) },
-                        onLoad = { preview -> onLoadModel(spec.id, preview) },
-                        onUnload = onUnloadModel,
-                        onDelete = { onDeleteModel(spec.id) },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .widthIn(max = MaxModelsWidth),
-                    )
-                }
-
-                item(key = "notes") {
-                    ThermalAndBatteryNotesCard(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .widthIn(max = MaxModelsWidth),
-                    )
+            item(key = "back-button") {
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier
+                        .height(46.dp)
+                        .jarvisSurface(colors.elevated, colors.lineStrong, JarvisPillShape)
+                        .clickable(role = Role.Button, onClick = onBackToChat)
+                        .padding(horizontal = 20.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    HudArrowLeftIcon(tint = colors.ink, size = 15.dp)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Back to chat", style = MaterialTheme.typography.labelLarge, color = colors.ink)
                 }
             }
         }
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun TelemetrySummaryCard(
-    telemetry: DeviceTelemetrySnapshot,
-    onRefresh: () -> Unit,
-    modifier: Modifier = Modifier,
+private fun ModelChoiceCard(
+    title: String,
+    subtitle: String,
+    badge: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    icon: @Composable (androidx.compose.ui.graphics.Color) -> Unit,
 ) {
-    val hudColors = JarvisTheme.hudColors
-    val hudTypography = JarvisTheme.hudTypography
-
-    Column(
-        modifier = modifier
-            .hudPanel(
-                backgroundColor = hudColors.surfaceElevated,
-                borderColor = hudColors.hairlineBorder,
-                shape = JarvisMaterialShapes.medium,
-            )
-            .padding(16.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text(
-                text = "DEVICE GUARDRAILS",
-                style = hudTypography.eyebrow,
-                color = hudColors.cyanAccent,
-            )
-            Text(
-                text = "REFRESH",
-                style = hudTypography.eyebrow,
-                color = hudColors.iceBlue,
-                modifier = Modifier
-                    .clip(JarvisMaterialShapes.extraSmall)
-                    .clickable(role = Role.Button, onClick = onRefresh)
-                    .padding(horizontal = 6.dp, vertical = 2.dp),
-            )
-        }
-        Spacer(modifier = Modifier.height(12.dp))
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            TelemetryPill(
-                label = "FREE STORAGE",
-                value = LocalModelGuardrails.formatGb(telemetry.freeStorageBytes),
-                isWarning = telemetry.freeStorageBytes < 2L * 1024L * 1024L * 1024L,
-            )
-            TelemetryPill(
-                label = "NETWORK",
-                value = if (telemetry.isWifiConnected) "WI-FI" else "NON-WIFI",
-                isWarning = !telemetry.isWifiConnected,
-            )
-            TelemetryPill(
-                label = "BATTERY",
-                value = "${telemetry.batteryPercent}%${if (telemetry.isCharging) " · CHG" else ""}",
-                isWarning = !telemetry.isCharging && telemetry.batteryPercent <= LocalModelGuardrails.LOW_BATTERY_WARNING_PERCENT,
-            )
-            TelemetryPill(
-                label = "THERMAL",
-                value = telemetry.thermalState.label,
-                isWarning = telemetry.thermalState.isWarning,
-            )
-        }
-    }
-}
-
-@Composable
-private fun TelemetryPill(
-    label: String,
-    value: String,
-    isWarning: Boolean,
-) {
-    val hudColors = JarvisTheme.hudColors
-    val hudTypography = JarvisTheme.hudTypography
+    val colors = JarvisTheme.hudColors
     Row(
         modifier = Modifier
-            .hudPanel(
-                backgroundColor = if (isWarning) hudColors.amberContainer else hudColors.surfaceContainer,
-                borderColor = if (isWarning) hudColors.amberHairline else hudColors.hairlineBorder,
-                shape = JarvisMaterialShapes.small,
+            .fillMaxWidth()
+            .jarvisSurface(
+                backgroundColor = colors.elevated,
+                borderColor = if (selected) colors.accent.copy(alpha = 0.55f) else colors.line,
+                shape = JarvisCardShape,
             )
-            .padding(horizontal = 10.dp, vertical = 7.dp),
+            .clickable(role = Role.RadioButton, onClick = onClick)
+            .padding(horizontal = 18.dp, vertical = 18.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             modifier = Modifier
-                .size(6.dp)
-                .background(if (isWarning) hudColors.amberStatus else hudColors.cyanAccent, CircleShape),
-        )
-        Spacer(modifier = Modifier.width(6.dp))
-        Text(text = "$label: ", style = hudTypography.eyebrow, color = hudColors.textMuted)
-        Text(
-            text = value,
-            style = hudTypography.eyebrow,
-            color = if (isWarning) hudColors.amberStatus else hudColors.textPrimary,
-        )
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun ModelProfileCard(
-    spec: LocalModelSpec,
-    downloadState: ModelDownloadState,
-    customUrl: String,
-    isLoaded: Boolean,
-    onUrlChange: (String) -> Unit,
-    onDownload: () -> Unit,
-    onCancel: () -> Unit,
-    onLoad: (Boolean) -> Unit,
-    onUnload: () -> Unit,
-    onDelete: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val hudColors = JarvisTheme.hudColors
-    val hudTypography = JarvisTheme.hudTypography
-    var showUrlField by remember { mutableStateOf(false) }
-
-    Column(
-        modifier = modifier
-            .hudPanel(
-                backgroundColor = hudColors.surfaceElevated,
-                borderColor = if (isLoaded) hudColors.cyanAccent else hudColors.hairlineBorder,
-                shape = JarvisMaterialShapes.medium,
-            )
-            .padding(16.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+                .size(40.dp)
+                .clip(JarvisChipShape)
+                .background(if (selected) colors.accentTint else colors.card),
+            contentAlignment = Alignment.Center,
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = spec.displayName,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = if (isLoaded) hudColors.iceBlue else hudColors.textPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = "${spec.parameterLabel} · ${spec.quantizationLabel} · ${spec.runtimeFormat.label}",
-                    style = hudTypography.eyebrow,
-                    color = hudColors.textMuted,
-                )
-            }
+            icon(colors.accent)
+        }
+        Spacer(modifier = Modifier.width(14.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleMedium, color = colors.ink)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = colors.muted)
+        }
+        Spacer(modifier = Modifier.width(10.dp))
+        Text(badge, style = MaterialTheme.typography.labelLarge, color = colors.accent)
+        if (selected) {
             Spacer(modifier = Modifier.width(8.dp))
-            Box(
-                modifier = Modifier
-                    .hudPanel(
-                        backgroundColor = hudColors.surfaceContainer,
-                        borderColor = hudColors.hairlineBorderStrong,
-                        shape = JarvisMaterialShapes.extraSmall,
-                    )
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
-            ) {
-                Text(
-                    text = "${LocalModelGuardrails.formatGb(spec.estimatedSizeBytes)} · ${spec.recommendedRamGb}GB RAM",
-                    style = hudTypography.eyebrow,
-                    color = hudColors.textSecondary,
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(8.dp))
-        Text(
-            text = spec.summary,
-            style = MaterialTheme.typography.bodySmall,
-            color = hudColors.textSecondary,
-        )
-
-        if (downloadState is ModelDownloadState.Downloading) {
-            Spacer(modifier = Modifier.height(12.dp))
-            LinearProgressIndicator(
-                progress = { downloadState.progress },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(6.dp)
-                    .clip(CircleShape),
-                color = hudColors.cyanAccent,
-                trackColor = hudColors.surfaceContainer,
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = "DOWNLOADING ${(downloadState.progress * 100).toInt()}% · " +
-                    "${LocalModelGuardrails.formatGb(downloadState.bytesDownloaded)} / ${LocalModelGuardrails.formatGb(downloadState.totalBytes)}",
-                style = hudTypography.eyebrow,
-                color = hudColors.cyanAccent,
-            )
-        } else if (downloadState is ModelDownloadState.Error) {
-            Spacer(modifier = Modifier.height(10.dp))
-            Text(
-                text = downloadState.message,
-                style = MaterialTheme.typography.bodySmall,
-                color = hudColors.amberStatus,
-            )
-        }
-
-        if (showUrlField) {
-            Spacer(modifier = Modifier.height(10.dp))
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .hudPanel(
-                        backgroundColor = hudColors.surfaceContainer,
-                        borderColor = hudColors.hairlineBorderStrong,
-                        shape = JarvisMaterialShapes.small,
-                    )
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-            ) {
-                if (customUrl.isEmpty()) {
-                    Text(
-                        text = "Paste direct HTTPS .${spec.runtimeFormat.fileExtension} weight URL…",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = hudColors.textMuted,
-                    )
-                }
-                BasicTextField(
-                    value = customUrl,
-                    onValueChange = onUrlChange,
-                    textStyle = MaterialTheme.typography.bodySmall.copy(color = hudColors.textPrimary),
-                    cursorBrush = SolidColor(hudColors.cyanAccent),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(14.dp))
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            when (downloadState) {
-                is ModelDownloadState.Downloading -> {
-                    HudActionChip(label = "Cancel", accent = hudColors.amberStatus, onClick = onCancel)
-                }
-
-                is ModelDownloadState.Loaded -> {
-                    HudActionChip(label = "Unload", accent = hudColors.amberStatus, onClick = onUnload)
-                    HudActionChip(label = "Delete", accent = hudColors.textSecondary, onClick = onDelete)
-                }
-
-                is ModelDownloadState.Ready -> {
-                    HudActionChip(label = "Load", accent = hudColors.cyanAccent, onClick = { onLoad(false) })
-                    HudActionChip(label = "Delete", accent = hudColors.textSecondary, onClick = onDelete)
-                }
-
-                else -> {
-                    HudActionChip(label = "Download (Wi-Fi)", accent = hudColors.cyanAccent, onClick = onDownload)
-                    HudActionChip(
-                        label = if (showUrlField) "Hide URL" else "Set URL",
-                        accent = hudColors.textSecondary,
-                        onClick = { showUrlField = !showUrlField },
-                    )
-                    HudActionChip(
-                        label = "Mount Dry-Run",
-                        accent = hudColors.iceBlue,
-                        onClick = { onLoad(true) },
-                    )
-                }
-            }
+            HudArrowRightIcon(tint = colors.accent, size = 15.dp)
         }
     }
 }
 
 @Composable
-private fun HudActionChip(
-    label: String,
-    accent: Color,
-    onClick: () -> Unit,
-) {
+private fun ChipButton(label: String, accent: androidx.compose.ui.graphics.Color, onClick: () -> Unit) {
+    val colors = JarvisTheme.hudColors
     Box(
         modifier = Modifier
-            .clip(JarvisMaterialShapes.small)
-            .background(accent.copy(alpha = 0.12f), JarvisMaterialShapes.small)
-            .border(1.dp, accent.copy(alpha = 0.48f), JarvisMaterialShapes.small)
+            .clip(JarvisChipShape)
+            .background(colors.card)
+            .border(1.dp, accent.copy(alpha = 0.45f), JarvisChipShape)
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 8.dp),
     ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelLarge,
-            color = accent,
-        )
-    }
-}
-
-@Composable
-private fun ThermalAndBatteryNotesCard(modifier: Modifier = Modifier) {
-    val hudColors = JarvisTheme.hudColors
-    val hudTypography = JarvisTheme.hudTypography
-    Column(
-        modifier = modifier
-            .hudPanel(
-                backgroundColor = hudColors.surfaceElevated.copy(alpha = 0.72f),
-                borderColor = hudColors.hairlineBorder,
-                shape = JarvisMaterialShapes.medium,
-            )
-            .padding(16.dp),
-    ) {
-        Text(
-            text = "THERMAL & BATTERY NOTES (TAB S9 ULTRA)",
-            style = hudTypography.eyebrow,
-            color = hudColors.amberStatus,
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-        Text(
-            text = "• Downloads write to app-specific storage (files/models) with a 0.5 GB safety buffer and Wi-Fi gating.\n" +
-                "• 1.5B INT4 minimizes battery draw; 3B–4B sustained inference warms the chassis—prefer charging for long sessions.\n" +
-                "• SEVERE/CRITICAL thermal states pause local inference automatically so Auto mode can fall back to Cloud.\n" +
-                "• No weights are bundled in the APK. Plug in MediaPipe or llama.cpp via LocalInferenceBackend.",
-            style = MaterialTheme.typography.bodySmall,
-            color = hudColors.textSecondary,
-        )
+        Text(label, style = MaterialTheme.typography.bodySmall, color = accent)
     }
 }
