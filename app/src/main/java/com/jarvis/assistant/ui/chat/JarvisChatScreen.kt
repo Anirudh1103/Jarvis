@@ -70,6 +70,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.jarvis.assistant.router.RouteActionHint
 import com.jarvis.assistant.state.ChatMessage
 import com.jarvis.assistant.state.ConversationThread
 import com.jarvis.assistant.state.JarvisChatEngine
@@ -104,6 +105,10 @@ fun JarvisChatScreen(
     thread: ConversationThread,
     isStreaming: Boolean,
     reducedMotion: Boolean,
+    activeRouteLabel: String = "AUTO",
+    statusBanner: ChatStatusBanner? = null,
+    onBannerAction: (RouteActionHint) -> Unit = {},
+    onDismissBanner: () -> Unit = {},
     onOpenDrawer: () -> Unit,
     onNewChat: () -> Unit,
     onSendMessage: (String) -> Unit,
@@ -184,14 +189,26 @@ fun JarvisChatScreen(
             }
         },
         topBar = {
-            JarvisChatTopBar(
-                title = thread.title,
-                messageCount = thread.messages.size,
-                isStreaming = isStreaming,
-                reducedMotion = reducedMotion,
-                onOpenDrawer = onOpenDrawer,
-                onNewChat = onNewChat,
-            )
+            Column {
+                JarvisChatTopBar(
+                    title = thread.title,
+                    messageCount = thread.messages.size,
+                    isStreaming = isStreaming,
+                    activeRouteLabel = activeRouteLabel,
+                    reducedMotion = reducedMotion,
+                    onOpenDrawer = onOpenDrawer,
+                    onNewChat = onNewChat,
+                )
+                AnimatedVisibility(visible = statusBanner != null) {
+                    statusBanner?.let { banner ->
+                        RouterStatusBanner(
+                            banner = banner,
+                            onActionClick = { onBannerAction(banner.actionHint) },
+                            onDismiss = onDismissBanner,
+                        )
+                    }
+                }
+            }
         },
         bottomBar = {
             JarvisComposerBar(
@@ -261,6 +278,7 @@ private fun JarvisChatTopBar(
     title: String,
     messageCount: Int,
     isStreaming: Boolean,
+    activeRouteLabel: String,
     reducedMotion: Boolean,
     onOpenDrawer: () -> Unit,
     onNewChat: () -> Unit,
@@ -333,7 +351,7 @@ private fun JarvisChatTopBar(
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = if (isStreaming) "STREAMING" else "MOCK",
+                    text = if (isStreaming) "STREAMING" else activeRouteLabel,
                     style = hudTypography.eyebrow,
                     color = if (isStreaming) hudColors.amberStatus else hudColors.iceBlue,
                 )
@@ -733,6 +751,64 @@ private fun JarvisComposerBar(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun RouterStatusBanner(
+    banner: ChatStatusBanner,
+    onActionClick: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val hudColors = JarvisTheme.hudColors
+    val hudTypography = JarvisTheme.hudTypography
+    val accent = if (banner.isWarning) hudColors.amberStatus else hudColors.cyanAccent
+    val container = if (banner.isWarning) hudColors.amberContainer else hudColors.cyanContainer
+    val border = if (banner.isWarning) hudColors.amberHairline else hudColors.cyanHairline
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(container.copy(alpha = 0.92f))
+            .border(width = 1.dp, color = border)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(6.dp)
+                .background(accent, CircleShape),
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = banner.message,
+            style = MaterialTheme.typography.bodySmall,
+            color = hudColors.textPrimary,
+            modifier = Modifier.weight(1f),
+        )
+        if (banner.actionHint != RouteActionHint.NONE) {
+            Spacer(modifier = Modifier.width(8.dp))
+            val actionLabel = if (banner.actionHint == RouteActionHint.OPEN_MODELS) "MODELS" else "SETTINGS"
+            Text(
+                text = actionLabel,
+                style = hudTypography.eyebrow,
+                color = accent,
+                modifier = Modifier
+                    .clip(JarvisMaterialShapes.extraSmall)
+                    .clickable(role = Role.Button, onClick = onActionClick)
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+            )
+        }
+        Spacer(modifier = Modifier.width(4.dp))
+        Text(
+            text = "DISMISS",
+            style = hudTypography.eyebrow,
+            color = hudColors.textMuted,
+            modifier = Modifier
+                .clip(JarvisMaterialShapes.extraSmall)
+                .clickable(role = Role.Button, onClick = onDismiss)
+                .padding(horizontal = 6.dp, vertical = 4.dp),
+        )
     }
 }
 
