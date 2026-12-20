@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Jarvis</string>
+    <string name="splash_wordmark">J.A.R.V.I.S.</string>
+    <string name="splash_subtitle">INITIALIZING HUD · PHASE 1 MOCK</string>
+    <string name="splash_subtitle_reduced">HUD READY · REDUCED MOTION</string>
+    <string name="splash_tap_to_skip">TAP TO SKIP</string>
+    <string name="splash_content_description">Jarvis startup ring animation. Tap anywhere to skip.</string>
+</resources>
