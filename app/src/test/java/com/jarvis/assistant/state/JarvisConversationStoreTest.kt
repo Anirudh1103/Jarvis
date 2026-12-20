@@ -37,9 +37,11 @@ class JarvisConversationStoreTest {
         val placeholders = MockConversationSeed.phasePlaceholders
         assertTrue(placeholders.any { it.label == "Models" })
         assertTrue(placeholders.any { it.label == "Settings" })
-        placeholders.forEach { item ->
-            assertFalse("Expected placeholder ${item.label} to be disabled", item.enabled)
-            assertTrue("Expected phase badge on ${item.label}", item.phaseBadge.startsWith("PHASE"))
-        }
+        val settings = placeholders.first { it.label == "Settings" }
+        val agents = placeholders.first { it.label == "Connected Agents" }
+        assertFalse(settings.enabled)
+        assertFalse(agents.enabled)
+        assertTrue(settings.phaseBadge.startsWith("PHASE"))
+        assertTrue(agents.phaseBadge.startsWith("PHASE"))
     }
 }

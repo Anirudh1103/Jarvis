@@ -49,10 +49,10 @@ object MockConversationSeed {
         DrawerPlaceholderItem(
             id = "models",
             label = "Models",
-            subtitle = "Hybrid local + cloud routing",
-            phaseBadge = "PHASE 2",
+            subtitle = "Local 1B–4B runtime & storage",
+            phaseBadge = "LOCAL",
             kind = PlaceholderDestinationKind.MODELS,
-            enabled = false,
+            enabled = true,
         ),
         DrawerPlaceholderItem(
             id = "settings",

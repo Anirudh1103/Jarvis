@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -19,15 +20,19 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import com.jarvis.assistant.local.LocalModelManager
 import com.jarvis.assistant.state.JarvisChatEngine
 import com.jarvis.assistant.state.JarvisConversationReducer
 import com.jarvis.assistant.state.JarvisConversationState
+import com.jarvis.assistant.state.PlaceholderDestinationKind
 import com.jarvis.assistant.state.appendUserMessage
 import com.jarvis.assistant.state.startAssistantMessage
 import com.jarvis.assistant.state.updateMessage
 import com.jarvis.assistant.ui.chat.JarvisChatScreen
 import com.jarvis.assistant.ui.drawer.JarvisNavigationDrawer
+import com.jarvis.assistant.ui.models.ModelsScreen
 import com.jarvis.assistant.ui.motion.SplashTimings
 import com.jarvis.assistant.ui.motion.rememberReducedMotionEnabled
 import com.jarvis.assistant.ui.splash.JarvisSplashScreen
@@ -74,6 +79,11 @@ fun JarvisApp(
 
 @Composable
 private fun JarvisMainShell(reducedMotion: Boolean) {
+    val context = LocalContext.current
+    val modelManager = remember(context) { LocalModelManager.create(context) }
+    val modelSnapshot by modelManager.state.collectAsState()
+    var activeModule by remember { mutableStateOf<PlaceholderDestinationKind?>(null) }
+    var downloadJobs by remember { mutableStateOf<Map<String, Job>>(emptyMap()) }
     var conversationState by remember { mutableStateOf(JarvisConversationState()) }
     var nextMessageSeq by remember { mutableIntStateOf(100) }
     var streamingJob by remember { mutableStateOf<Job?>(null) }
@@ -173,6 +183,7 @@ private fun JarvisMainShell(reducedMotion: Boolean) {
 
     val createNewChat: () -> Unit = {
         stopStreaming()
+        activeModule = null
         conversationState = JarvisConversationReducer.createNewThread(conversationState)
         scope.launch { drawerState.close() }
     }
@@ -182,27 +193,61 @@ private fun JarvisMainShell(reducedMotion: Boolean) {
         threads = conversationState.threads,
         activeThreadId = conversationState.activeThreadId,
         placeholders = conversationState.placeholders,
+        activeDestination = activeModule,
         onNewChat = createNewChat,
         onSelectThread = { threadId ->
+            activeModule = null
             if (threadId != conversationState.activeThreadId) {
                 stopStreaming()
                 conversationState = JarvisConversationReducer.selectThread(conversationState, threadId)
             }
             scope.launch { drawerState.close() }
         },
+        onSelectModule = { module ->
+            activeModule = module
+            scope.launch { drawerState.close() }
+        },
         onCloseDrawer = {
             scope.launch { drawerState.close() }
         },
     ) {
-        JarvisChatScreen(
-            thread = conversationState.activeThread,
-            isStreaming = streamingTarget != null,
-            reducedMotion = reducedMotion,
-            onOpenDrawer = { scope.launch { drawerState.open() } },
-            onNewChat = createNewChat,
-            onSendMessage = sendMessage,
-            onStopStreaming = stopStreaming,
-            modifier = Modifier.testTag(CHAT_HOST_TEST_TAG),
-        )
+        when (activeModule) {
+            PlaceholderDestinationKind.MODELS -> {
+                ModelsScreen(
+                    snapshot = modelSnapshot,
+                    onOpenDrawer = { scope.launch { drawerState.open() } },
+                    onRefreshTelemetry = { modelManager.refreshTelemetry() },
+                    onUrlChange = { id, url -> modelManager.setCustomDownloadUrl(id, url) },
+                    onDownloadModel = { id ->
+                        downloadJobs[id]?.cancel()
+                        val job = scope.launch {
+                            modelManager.downloadModel(id)
+                        }
+                        downloadJobs = downloadJobs + (id to job)
+                    },
+                    onCancelDownload = { id ->
+                        downloadJobs[id]?.cancel()
+                        downloadJobs = downloadJobs - id
+                    },
+                    onLoadModel = { id, preview -> modelManager.loadModel(id, preview) },
+                    onUnloadModel = { modelManager.unloadModel() },
+                    onDeleteModel = { id -> modelManager.deleteModel(id) },
+                    onDismissNotice = { modelManager.clearNotice() },
+                )
+            }
+
+            else -> {
+                JarvisChatScreen(
+                    thread = conversationState.activeThread,
+                    isStreaming = streamingTarget != null,
+                    reducedMotion = reducedMotion,
+                    onOpenDrawer = { scope.launch { drawerState.open() } },
+                    onNewChat = createNewChat,
+                    onSendMessage = sendMessage,
+                    onStopStreaming = stopStreaming,
+                    modifier = Modifier.testTag(CHAT_HOST_TEST_TAG),
+                )
+            }
+        }
     }
 }

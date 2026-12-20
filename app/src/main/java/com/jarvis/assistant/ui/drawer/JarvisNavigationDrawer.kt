@@ -64,8 +64,10 @@ fun JarvisNavigationDrawer(
     threads: List<ConversationThread>,
     activeThreadId: String,
     placeholders: List<DrawerPlaceholderItem>,
+    activeDestination: PlaceholderDestinationKind? = null,
     onNewChat: () -> Unit,
     onSelectThread: (String) -> Unit,
+    onSelectModule: (PlaceholderDestinationKind) -> Unit = {},
     onCloseDrawer: () -> Unit,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
@@ -98,8 +100,10 @@ fun JarvisNavigationDrawer(
                             threads = threads,
                             activeThreadId = activeThreadId,
                             placeholders = placeholders,
+                            activeDestination = activeDestination,
                             onNewChat = onNewChat,
                             onSelectThread = onSelectThread,
+                            onSelectModule = onSelectModule,
                             onCloseDrawer = onCloseDrawer,
                             modifier = Modifier.weight(1f),
                         )
@@ -123,8 +127,10 @@ private fun JarvisDrawerContent(
     threads: List<ConversationThread>,
     activeThreadId: String,
     placeholders: List<DrawerPlaceholderItem>,
+    activeDestination: PlaceholderDestinationKind? = null,
     onNewChat: () -> Unit,
     onSelectThread: (String) -> Unit,
+    onSelectModule: (PlaceholderDestinationKind) -> Unit = {},
     onCloseDrawer: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -240,7 +246,7 @@ private fun JarvisDrawerContent(
         Spacer(modifier = Modifier.height(14.dp))
 
         Text(
-            text = "PHASE 2+ MODULES",
+            text = "MODULES",
             style = hudTypography.eyebrow,
             color = hudColors.textMuted,
             modifier = Modifier.padding(horizontal = 4.dp),
@@ -250,7 +256,11 @@ private fun JarvisDrawerContent(
 
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             placeholders.forEach { item ->
-                DrawerPlaceholderRow(item = item)
+                DrawerPlaceholderRow(
+                    item = item,
+                    isActive = activeDestination == item.kind,
+                    onClick = { if (item.enabled) onSelectModule(item.kind) },
+                )
             }
         }
 
@@ -348,6 +358,8 @@ private fun DrawerThreadRow(
 @Composable
 private fun DrawerPlaceholderRow(
     item: DrawerPlaceholderItem,
+    isActive: Boolean,
+    onClick: () -> Unit,
 ) {
     val hudColors = JarvisTheme.hudColors
     val hudTypography = JarvisTheme.hudTypography
@@ -357,34 +369,53 @@ private fun DrawerPlaceholderRow(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("drawer_placeholder_${item.id}")
-            .semantics { disabled() }
-            .alpha(0.62f)
+            .then(
+                if (item.enabled) {
+                    Modifier.semantics { selected = isActive }
+                } else {
+                    Modifier.semantics { disabled() }.alpha(0.62f)
+                },
+            )
             .hudPanel(
-                backgroundColor = hudColors.surfaceContainer.copy(alpha = 0.45f),
-                borderColor = hudColors.hairlineBorder,
+                backgroundColor = if (isActive) {
+                    hudColors.cyanContainer.copy(alpha = 0.72f)
+                } else if (item.enabled) {
+                    hudColors.surfaceContainer.copy(alpha = 0.8f)
+                } else {
+                    hudColors.surfaceContainer.copy(alpha = 0.45f)
+                },
+                borderColor = if (isActive) hudColors.cyanHairline else hudColors.hairlineBorder,
                 shape = JarvisMaterialShapes.small,
+            )
+            .then(
+                if (item.enabled) Modifier.clickable(role = Role.Tab, onClick = onClick) else Modifier,
             )
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        val iconTint = when {
+            isActive -> hudColors.iceBlue
+            item.enabled -> hudColors.textSecondary
+            else -> hudColors.textMuted
+        }
         when (item.kind) {
-            PlaceholderDestinationKind.MODELS -> HudModelsIcon(tint = hudColors.textMuted, size = 18.dp)
-            PlaceholderDestinationKind.SETTINGS -> HudSettingsIcon(tint = hudColors.textMuted, size = 18.dp)
-            PlaceholderDestinationKind.AGENTS -> HudAgentsIcon(tint = hudColors.textMuted, size = 18.dp)
+            PlaceholderDestinationKind.MODELS -> HudModelsIcon(tint = iconTint, size = 18.dp)
+            PlaceholderDestinationKind.SETTINGS -> HudSettingsIcon(tint = iconTint, size = 18.dp)
+            PlaceholderDestinationKind.AGENTS -> HudAgentsIcon(tint = iconTint, size = 18.dp)
         }
         Spacer(modifier = Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = item.label,
                 style = MaterialTheme.typography.titleSmall,
-                color = hudColors.textSecondary,
+                color = if (isActive) hudColors.iceBlue else if (item.enabled) hudColors.textPrimary else hudColors.textSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
                 text = item.subtitle,
                 style = MaterialTheme.typography.bodySmall,
-                color = hudColors.textMuted,
+                color = if (item.enabled) hudColors.textSecondary else hudColors.textMuted,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -393,8 +424,16 @@ private fun DrawerPlaceholderRow(
         Box(
             modifier = Modifier
                 .hudPanel(
-                    backgroundColor = if (isPhase2) hudColors.amberContainer else hudColors.surfaceContainer,
-                    borderColor = if (isPhase2) hudColors.amberHairline else hudColors.hairlineBorder,
+                    backgroundColor = when {
+                        item.enabled -> hudColors.cyanContainer
+                        isPhase2 -> hudColors.amberContainer
+                        else -> hudColors.surfaceContainer
+                    },
+                    borderColor = when {
+                        item.enabled -> hudColors.cyanHairline
+                        isPhase2 -> hudColors.amberHairline
+                        else -> hudColors.hairlineBorder
+                    },
                     shape = JarvisMaterialShapes.extraSmall,
                 )
                 .padding(horizontal = 6.dp, vertical = 3.dp),
@@ -402,7 +441,11 @@ private fun DrawerPlaceholderRow(
             Text(
                 text = item.phaseBadge,
                 style = hudTypography.eyebrow,
-                color = if (isPhase2) hudColors.amberStatus else hudColors.textMuted,
+                color = when {
+                    item.enabled -> hudColors.iceBlue
+                    isPhase2 -> hudColors.amberStatus
+                    else -> hudColors.textMuted
+                },
             )
         }
     }
