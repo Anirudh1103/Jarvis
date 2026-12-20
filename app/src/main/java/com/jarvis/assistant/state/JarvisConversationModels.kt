@@ -57,10 +57,10 @@ object MockConversationSeed {
         DrawerPlaceholderItem(
             id = "settings",
             label = "Settings",
-            subtitle = "API keys, theme & telemetry",
-            phaseBadge = "PHASE 2",
+            subtitle = "Engine mode, BYOK & guardrails",
+            phaseBadge = "CONFIG",
             kind = PlaceholderDestinationKind.SETTINGS,
-            enabled = false,
+            enabled = true,
         ),
         DrawerPlaceholderItem(
             id = "agents",

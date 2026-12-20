@@ -35,13 +35,10 @@ class JarvisConversationStoreTest {
     @Test
     fun phaseTwoAndThreePlaceholdersAreDisabledAndLabeled() {
         val placeholders = MockConversationSeed.phasePlaceholders
-        assertTrue(placeholders.any { it.label == "Models" })
-        assertTrue(placeholders.any { it.label == "Settings" })
-        val settings = placeholders.first { it.label == "Settings" }
+        assertTrue(placeholders.any { it.label == "Models" && it.enabled })
+        assertTrue(placeholders.any { it.label == "Settings" && it.enabled })
         val agents = placeholders.first { it.label == "Connected Agents" }
-        assertFalse(settings.enabled)
         assertFalse(agents.enabled)
-        assertTrue(settings.phaseBadge.startsWith("PHASE"))
         assertTrue(agents.phaseBadge.startsWith("PHASE"))
     }
 }
